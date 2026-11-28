@@ -63,6 +63,7 @@ struct AtThePumpView: View {
     // Collapsed by default so the education content doesn't push the fuel inputs
     // below the fold — pump-side users need inputs and the answer first.
     @State private var isBlendGuideExpanded = false
+    @State private var isShowingLargeText = false
     @State private var isBudgetExpanded = false
 
     // Phase 2 input state
@@ -439,6 +440,19 @@ struct AtThePumpView: View {
         return String(format: "Add %.1f gal E85 + %.1f gal %@", e85, gas, gasPumpLabel)
     }
 
+    /// 85Blends 2.4.2 — the headline's fuels as rows for the Large Text view (same calculation,
+    /// labels and one-decimal rounding). nil whenever the headline isn't a valid pump instruction.
+    private var largeTextResult: PumpResultRows? {
+        PumpResultRows.make(
+            e85Gallons: calculation.e85Gallons,
+            gasGallons: calculation.gasGallons,
+            gasLabel: gasPumpLabel,
+            isE85Only: calculation.guidanceMessage != nil,
+            isNothingToPump: isNothingToPumpState,
+            hasWarning: hasBlendWarning
+        )
+    }
+
     private var heroSubtitle: String? {
         if isNothingToPumpState {
             return nil
@@ -558,6 +572,25 @@ struct AtThePumpView: View {
                             .foregroundStyle(AppTheme.Colors.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    if largeTextResult != nil {
+                        Button {
+                            AppHaptics.selection()
+                            isShowingLargeText = true
+                        } label: {
+                            Label("Large Text", systemImage: "textformat.size.larger")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(AppTheme.Colors.primaryGreen)
+                        .accessibilityHint("Shows what to pump in large text")
+                    }
+                }
+            }
+            // A sheet over this one: dismissing it returns to the same pump session untouched.
+            .sheet(isPresented: $isShowingLargeText) {
+                if let largeTextResult {
+                    PumpLargeTextView(result: largeTextResult, vehicleName: activeVehicle.map { _ in activeVehicleDisplayName })
                 }
             }
         }
