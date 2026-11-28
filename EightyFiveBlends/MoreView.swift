@@ -14,6 +14,7 @@ struct MoreView: View {
     @AppStorage(AppPreferenceKey.appExperienceMode) private var appExperienceModeRaw = AppExperienceMode.normal.rawValue
 
     @State private var sponsorLinkMessage: String?
+    @State private var isShowingWidgetPreview = false
     // The same catalog Recommended Gear uses (GearCatalog.swift), so a partner removed or hidden
     // remotely disappears from both screens together.
     @ObservedObject private var gearStore = GearCatalogStore.shared
@@ -341,6 +342,24 @@ struct MoreView: View {
                 description: "Intelligent E85 trip planning with route-based fuel stops."
             ) {
                 TripPlannerView()
+            }
+
+            // 85Blends 2.4.2 — confirmed Free users only (hidden until the entitlement resolves,
+            // and for Pro users, who already have the widget).
+            if NearbyE85WidgetPromo.isShown(
+                isEntitlementPending: SubscriptionManager.shared.isInitialEntitlementResolutionPending,
+                isPro: SubscriptionManager.shared.isProUser
+            ) {
+                ProFeatureLockView(
+                    icon: "fuelpump.fill",
+                    title: "Nearby E85 Widget",
+                    description: NearbyE85WidgetPreviewView.tagline + ".",
+                    customAction: { isShowingWidgetPreview = true },
+                    customActionTitle: "See the Widget"
+                )
+                .sheet(isPresented: $isShowingWidgetPreview) {
+                    NearbyE85WidgetPreviewView()
+                }
             }
         }
     }

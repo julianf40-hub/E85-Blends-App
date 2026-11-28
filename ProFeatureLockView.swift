@@ -16,6 +16,10 @@ struct ProFeatureLockView: View {
     let icon: String
     let title: String
     let description: String
+    /// 85Blends 2.4.2 — when set, the card's button runs this (e.g. opening a feature preview that
+    /// leads to the paywall) instead of presenting the paywall directly, with this button title.
+    var customAction: (() -> Void)? = nil
+    var customActionTitle: String? = nil
 
     @State private var isShowingPaywall = false
 
@@ -56,12 +60,16 @@ struct ProFeatureLockView: View {
 
             Button {
                 AppHaptics.selection()
-                isShowingPaywall = true
+                if let customAction {
+                    customAction()
+                } else {
+                    isShowingPaywall = true
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "crown.fill")
                         .font(.caption.weight(.bold))
-                    Text("Unlock 85Blends Pro")
+                    Text(customActionTitle ?? "Unlock 85Blends Pro")
                         .font(.subheadline.weight(.bold))
                 }
                 .foregroundStyle(.black)
