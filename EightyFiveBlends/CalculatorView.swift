@@ -425,6 +425,17 @@ struct CalculatorView: View {
                 initialE85Octane: doubleValue(from: e85Octane),
                 initialGasOctane: doubleValue(from: gasOctane),
                 activeVehicle: pumpModeActiveVehicle,
+                garageVehicles: allVehicles,
+                selectVehicleAction: { vehicle in
+                    do {
+                        try ActiveVehicleSwitch.activate(vehicle, among: allVehicles, modelContext: modelContext)
+                        AppHaptics.selection()
+                    } catch {
+                        #if DEBUG
+                        print("[85Blends] CalculatorView: switching the pump-mode vehicle failed:", error)
+                        #endif
+                    }
+                },
                 stationContext: pumpContextState,
                 locationAccessDenied: locationManager.authorizationDenied,
                 lastLoggedBlendPercent: lastLoggedBlendForActiveVehicle,

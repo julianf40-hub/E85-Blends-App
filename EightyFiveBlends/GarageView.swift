@@ -300,24 +300,15 @@ struct GarageView: View {
     }
 
     private func setActiveVehicle(_ vehicle: VehicleProfile) {
-        clearActiveFlag(except: vehicle)
-        vehicle.isActive = true
-        vehicle.updatedAt = .now
         do {
-            try modelContext.save()
+            // 85Blends 2.4.2 — shared with At the Pump's vehicle switcher.
+            try ActiveVehicleSwitch.activate(vehicle, among: vehicles, modelContext: modelContext)
             AppHaptics.selection()
         } catch {
             #if DEBUG
             print("[85Blends] GarageView: set active vehicle save failed:", error)
             #endif
             saveErrorMessage = "Couldn't save changes. Please try again."
-        }
-    }
-
-    private func clearActiveFlag(except vehicle: VehicleProfile?) {
-        for otherVehicle in vehicles where otherVehicle.persistentModelID != vehicle?.persistentModelID {
-            otherVehicle.isActive = false
-            otherVehicle.updatedAt = .now
         }
     }
 

@@ -6,6 +6,7 @@
 //
 
 import CoreLocation
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -27,6 +28,11 @@ struct AtThePumpView: View {
     }
 
     let activeVehicle: VehicleProfile?
+    /// 85Blends 2.4.2 — every Garage vehicle, for the switcher on the Vehicle card (shown only
+    /// when there are two or more), and the action that makes one active (the same rule Garage
+    /// uses). The caller re-supplies `activeVehicle`; `.onChange` below re-resolves the inputs.
+    let garageVehicles: [VehicleProfile]
+    let selectVehicleAction: (VehicleProfile) -> Void
     /// Manually opened Pump Mode's station-context resolution — see
     /// `PumpModeStationContextState`/`PumpStationContextResolver`. Automatic-prompt and
     /// notification-driven opens settle this to `.matched` immediately (before the sheet
@@ -86,6 +92,8 @@ struct AtThePumpView: View {
         initialE85Octane: Double,
         initialGasOctane: Double,
         activeVehicle: VehicleProfile?,
+        garageVehicles: [VehicleProfile] = [],
+        selectVehicleAction: @escaping (VehicleProfile) -> Void = { _ in },
         stationContext: PumpModeStationContextState,
         locationAccessDenied: Bool,
         lastLoggedBlendPercent: Double? = nil,
@@ -94,6 +102,8 @@ struct AtThePumpView: View {
         closeAction: @escaping () -> Void
     ) {
         self.activeVehicle = activeVehicle
+        self.garageVehicles = garageVehicles
+        self.selectVehicleAction = selectVehicleAction
         self.stationContext = stationContext
         self.locationAccessDenied = locationAccessDenied
         self.lastLoggedBlendPercent = lastLoggedBlendPercent
@@ -489,6 +499,9 @@ struct AtThePumpView: View {
             .safeAreaInset(edge: .bottom) {
                 stickyActionBar
             }
+            .onChange(of: activeVehicle?.persistentModelID) { _, _ in
+                applyActiveVehicle()
+            }
             .onChange(of: e85EthanolPercent) { _, newValue in
                 // "Max E85" means "as high as this pump goes" — keep the target glued
                 // to the pump content if the user adjusts it via Custom.
@@ -613,14 +626,74 @@ struct AtThePumpView: View {
         return "Quick blend guidance while you fuel"
     }
 
+    /// 85Blends 2.4.2 — after a vehicle switch, re-resolve the vehicle-dependent inputs exactly as
+    /// opening the sheet does: tank size, current ethanol from THIS vehicle's last log, and required
+    /// octane. The target, fuel level, pump fuel and entered prices are pump-visit choices (a fresh
+    /// opening restores them from the app-wide last-visit memory, not from the vehicle), so they
+    /// stay as the driver left them.
+    private func applyActiveVehicle() {
+        // The Calculator tab re-applies the new vehicle's defaults on a switch, which leaves its
+        // tank field blank for a vehicle with no tank size (CalculatorView.applyDefaultsIfNeeded).
+        // The tank size captured when this sheet opened belonged to the previous vehicle, so the
+        // fallback after a switch is that blank value: the same result as a fresh opening.
+        tankSizeGallons = TankSizeResolution.resolve(
+            vehicleTankSizeGallons: activeVehicle?.tankSizeGallons,
+            calculatorTankSizeGallons: 0
+        )
+        let currentEthanol = CurrentEthanolResolution.resolve(latestLoggedBlendPercent: lastLoggedBlendPercent)
+        currentFuelEthanolPercent = currentEthanol
+        currentEthanolInput = AtThePumpView.formatInput(currentEthanol)
+        if let octane = activeVehicle?.requiredOctane {
+            gasOctane = octane
+        }
+    }
+
     private var vehicleCard: some View {
         AppCard {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: "Vehicle", subtitle: nil)
 
-                Text(activeVehicleDisplayName)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(AppTheme.Colors.textPrimary)
+                if garageVehicles.count > 1 {
+                    // 85Blends 2.4.2 — switch the active Garage vehicle without leaving the pump.
+                    Menu {
+                        ForEach(garageVehicles, id: \.persistentModelID) { vehicle in
+                            Button {
+                                selectVehicleAction(vehicle)
+                            } label: {
+                                if vehicle.persistentModelID == activeVehicle?.persistentModelID {
+                                    Label(ActiveVehicleSwitch.summary(for: vehicle), systemImage: "checkmark")
+                                } else {
+                                    Text(ActiveVehicleSwitch.summary(for: vehicle))
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(activeVehicleDisplayName)
+                                .font(.title3.weight(.bold))
+                                .foregroundStyle(AppTheme.Colors.textPrimary)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.Colors.textSecondary)
+                        }
+                    }
+                    .accessibilityLabel("Vehicle, \(activeVehicleDisplayName)")
+                    .accessibilityHint("Choose a different Garage vehicle")
+                } else {
+                    Text(activeVehicleDisplayName)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
+                }
+
+                if activeVehicle != nil {
+                    // The tank size the blend below is calculated with.
+                    Text(ActiveVehicleSwitch.tankSourceLine(
+                        vehicleTankSizeGallons: activeVehicle?.tankSizeGallons ?? 0,
+                        effectiveGallons: tankSizeGallons
+                    ))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
+                }
 
                 Text(activeVehicle == nil ? "Add or activate a vehicle in Garage to personalize pump mode." : "Using this Garage profile for pump mode.")
                     .font(.subheadline)
