@@ -103,6 +103,8 @@ struct StationsView: View {
     // present/dismiss transitions live in CommunityReportCelebrationLifecycle so they're directly
     // unit-testable; see CommunityReportCelebrationPresentationTests.swift.
     @State private var communityReportCelebration = CommunityReportCelebrationLifecycle()
+    // 85Blends 2.4.2 — "Reported $3.29/gal." for the celebration card, from the confirmed report.
+    @State private var confirmedCommunityPriceText: String?
     // Tracks the pending 2s auto-dismiss so a manual "Awesome" tap, a new price-update flow, or
     // this view disappearing can all cancel it cleanly with no leaked Task and no double dismiss.
     @State private var communityReportSuccessDismissTask: Task<Void, Never>?
@@ -1171,7 +1173,7 @@ struct StationsView: View {
             // above the sheet's presenting content, not inside the sheet itself, since the price
             // update sheet is already dismissed (see savePriceUpdate) by the time this can show.
             if communityReportCelebration.isPresented {
-                CommunityReportSuccessOverlay {
+                CommunityReportSuccessOverlay(confirmedText: confirmedCommunityPriceText) {
                     dismissCommunityReportSuccess()
                 }
                 .transition(.opacity)
@@ -3180,7 +3182,7 @@ struct StationsView: View {
 
         communityPriceTask = Task {
             do {
-                let service = try CommunityPriceService()
+                let service = try CommunityReportFixture.makeService()
                 let summaries = try await fetchCommunitySummaries(keys: keys, service: service)
                 guard Task.isCancelled == false else { return }
                 await MainActor.run {
@@ -3219,7 +3221,7 @@ struct StationsView: View {
 
         communityEthanolTask = Task {
             do {
-                let service = try CommunityPriceService()
+                let service = try CommunityReportFixture.makeService()
                 let summaries = try await fetchCommunityEthanolSummaries(
                     keys: keys,
                     service: service
@@ -3500,9 +3502,11 @@ struct StationsView: View {
             // block; used solely for the post-navigation price_report_failed analytics event
             // below, never for user-facing text.
             var analyticsFailureCategory: String?
+            // 85Blends 2.4.2 — the price the service confirmed it stored, for the success message.
+            var confirmedPrice: Double?
 
             do {
-                let service = try CommunityPriceService()
+                let service = try CommunityReportFixture.makeService()
                 let normalizedKey = normalizedStationKey(for: context)
                 let communityStation = try await service.upsertCommunityStation(
                     normalizedStationKey: normalizedKey,
@@ -3515,7 +3519,7 @@ struct StationsView: View {
                     longitude: context.longitude
                 )
 
-                _ = try await service.submitPriceReport(
+                let report = try await service.submitPriceReport(
                     normalizedStationKey: normalizedKey,
                     stationID: communityStation.id,
                     price: roundedLocalPrice,
@@ -3523,6 +3527,7 @@ struct StationsView: View {
                     notes: trimmedNote.isEmpty ? nil : trimmedNote,
                     appVersion: appVersionString
                 )
+                confirmedPrice = report.price
             } catch {
 #if DEBUG
                 print("Community price report failed:", error)
@@ -3532,7 +3537,7 @@ struct StationsView: View {
                    case .notConfigured = serviceError {
                     failureMessage = "Price saved locally. Community reporting is not available right now."
                 } else {
-                    failureMessage = "Price saved locally. Community report could not be submitted — please try again later."
+                    failureMessage = "Price saved on this device, but the community report didn't go through. Tap Report E85 Price to try again."
                 }
             }
 
@@ -3547,9 +3552,12 @@ struct StationsView: View {
                 // outcome) keeps the pre-existing "always dismiss after the attempt" behavior
                 // completely unchanged — this only ever takes the `if` branch when ALL THREE
                 // of postNavigation mode, a community attempt, and a genuine failure hold.
-                let keepsSheetOpenForRetry = context.presentationMode == .postNavigation
-                    && reportToCommunity
-                    && submissionSucceeded == false
+                // 85Blends 2.4.2 — now both modes: the full sheet also stays open with the
+                // entered price after a failed community report, so retry is one tap.
+                let keepsSheetOpenForRetry = CommunityReportConfirmation.keepsSheetOpenForRetry(
+                    reportToCommunity: reportToCommunity,
+                    submissionSucceeded: submissionSucceeded
+                )
 
                 if keepsSheetOpenForRetry {
                     isSubmittingCommunityPrice = false
@@ -3561,6 +3569,7 @@ struct StationsView: View {
                         submissionSucceeded: submissionSucceeded
                     )
                     if shouldCelebrate {
+                        confirmedCommunityPriceText = confirmedPrice.map(CommunityReportConfirmation.priceConfirmation)
                         presentCommunityReportSuccess()
                     } else if let failureMessage {
                         infoMessage = failureMessage
@@ -3637,9 +3646,10 @@ struct StationsView: View {
 
         Task {
             var failureMessage: String?
+            var confirmedPercentage: Double?
 
             do {
-                let service = try CommunityPriceService()
+                let service = try CommunityReportFixture.makeService()
                 let normalizedKey = normalizedStationKey(for: context)
                 let communityStation = try await service.upsertCommunityStation(
                     normalizedStationKey: normalizedKey,
@@ -3652,7 +3662,7 @@ struct StationsView: View {
                     longitude: context.longitude
                 )
 
-                _ = try await service.submitEthanolReport(
+                let report = try await service.submitEthanolReport(
                     normalizedStationKey: normalizedKey,
                     stationID: communityStation.id,
                     ethanolPercentage: percentage,
@@ -3660,6 +3670,7 @@ struct StationsView: View {
                     notes: trimmedNote.isEmpty ? nil : trimmedNote,
                     appVersion: appVersionString
                 )
+                confirmedPercentage = report.ethanolPercentage
             } catch {
 #if DEBUG
                 print("Community ethanol report failed:", error)
@@ -3668,20 +3679,22 @@ struct StationsView: View {
                    case .notConfigured = serviceError {
                     failureMessage = "Community ethanol reporting is not available right now."
                 } else {
-                    failureMessage = "Ethanol percentage could not be submitted — please try again later."
+                    failureMessage = "The ethanol report didn't go through. Your entry is still here — tap Report Ethanol % to try again."
                 }
             }
 
             await MainActor.run {
                 isSubmittingCommunityEthanol = false
                 if let failureMessage {
-                    infoMessage = failureMessage
+                    // 85Blends 2.4.2 — shown inside the Report sheet. A Stations-level alert here
+                    // dismissed the sheet and lost the entered percentage, so retry meant retyping.
+                    ethanolValidationMessage = failureMessage
                 } else {
                     ethanolInput = ""
                     ethanolValidationMessage = nil
                     refreshCommunityEthanolPreviews()
                     AppHaptics.success()
-                    infoMessage = "Ethanol percentage reported. Thanks for helping the E85 community."
+                    infoMessage = CommunityReportConfirmation.ethanolMessage(confirmedPercentage ?? percentage)
                 }
             }
         }
@@ -5242,6 +5255,14 @@ private struct StationPriceUpdateSheet: View {
                             }
                             .buttonStyle(.plain)
                             .disabled(isSubmittingCommunityPrice || isSubmittingCommunityEthanol)
+
+                            // 85Blends 2.4.2 — a failed community report keeps the sheet open with
+                            // the entered price, so tapping Report E85 Price again retries it.
+                            if let remoteReportFailureMessage {
+                                Text(remoteReportFailureMessage)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color(red: 0.98, green: 0.54, blue: 0.54))
+                            }
                         } else {
                             Text("This station doesn't have enough location information for community reporting yet.")
                                 .font(.caption)
@@ -5497,6 +5518,23 @@ extension Double {
             return "E\(Int(normalized))"
         }
         return "E\(String(format: "%.1f", normalized))"
+    }
+}
+
+/// 85Blends 2.4.2 — report confirmation and retry rules for the Report Station sheet: a success
+/// names the exact value the service stored, and a failed community report keeps the sheet open
+/// (with the entered value) in every presentation mode so the driver can retry.
+enum CommunityReportConfirmation {
+    static func priceConfirmation(_ price: Double) -> String {
+        "Reported \(String(format: "$%.2f", price))/gal."
+    }
+
+    static func ethanolMessage(_ percentage: Double) -> String {
+        "Reported \(String(format: "%.1f", percentage))% ethanol. Thanks for helping the E85 community."
+    }
+
+    static func keepsSheetOpenForRetry(reportToCommunity: Bool, submissionSucceeded: Bool) -> Bool {
+        reportToCommunity && submissionSucceeded == false
     }
 }
 

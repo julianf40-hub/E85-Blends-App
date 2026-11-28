@@ -23,6 +23,9 @@
 import SwiftUI
 
 struct CommunityReportSuccessOverlay: View {
+    /// 85Blends 2.4.2 — the exact price the service confirmed, e.g. "Reported $3.29/gal."; nil keeps
+    /// the original copy only.
+    var confirmedText: String? = nil
     let onDismiss: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -96,6 +99,13 @@ struct CommunityReportSuccessOverlay: View {
                     .font(.title3.weight(.bold))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(AppTheme.Colors.textPrimary)
+
+                if let confirmedText {
+                    Text(confirmedText)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(AppTheme.Colors.primaryGreen)
+                }
 
                 Text("Your E85 price report is live and helping nearby drivers find the best price.")
                     .font(.subheadline)

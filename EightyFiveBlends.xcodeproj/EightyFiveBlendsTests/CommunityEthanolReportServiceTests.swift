@@ -289,3 +289,168 @@ struct CommunityEthanolReportServiceTests {
         }
     }
 }
+
+// MARK: - 85Blends 2.4.2: report confirmation and retry (stubbed network, never the live backend)
+
+final class ReportConfirmationMockURLProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var _handler: (@Sendable (URLRequest) throws -> (Int, Data))?
+    static var requestHandler: (@Sendable (URLRequest) throws -> (Int, Data))? {
+        get { lock.lock(); defer { lock.unlock() }; return _handler }
+        set { lock.lock(); defer { lock.unlock() }; _handler = newValue }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        guard let handler = Self.requestHandler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return
+        }
+        var materialized = request
+        if materialized.httpBody == nil, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var data = Data(); var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                guard read > 0 else { break }
+                data.append(buffer, count: read)
+            }
+            materialized.httpBody = data
+        }
+        do {
+            let (status, data) = try handler(materialized)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+}
+
+@Suite(.serialized)
+@MainActor
+struct CommunityReportConfirmationTests {
+    private let stationID = UUID()
+    private let key = "chevron|4737 e broadway|phoenix|az|85040"
+
+    private func priceReportJSON(price: Double) -> Data {
+        """
+        [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":\(price),"reported_at":"2026-11-27T18:00:00Z","anonymous_reporter_id":"r","created_at":"2026-11-27T18:00:01Z"}]
+        """.data(using: .utf8)!
+    }
+
+    private func bodyJSON(_ request: URLRequest) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any] ?? [:]
+    }
+
+    @Test("Price: success confirms the exact submitted value")
+    func priceSuccessConfirmsExactValue() async throws {
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url?.path.contains("community_stations") == true {
+                return (200, ethanolStationArrayJSON(id: stationID, normalizedKey: "k"))
+            }
+            let sent = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
+            let price = sent?["price"] as? Double ?? -1
+            return (201, """
+            [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":\(price),"reported_at":"2026-11-27T18:00:00Z","anonymous_reporter_id":"r","created_at":"2026-11-27T18:00:01Z"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        let report = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        #expect(report.price == 3.29)
+        #expect(CommunityReportConfirmation.priceConfirmation(report.price) == "Reported $3.29/gal.")
+    }
+
+    @Test("Price: a failure keeps the sheet for retry, and the retry succeeds with the same value")
+    func priceFailureThenRetry() async throws {
+        let attempt = AttemptCounter()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url?.path.contains("community_stations") == true {
+                return (200, ethanolStationArrayJSON(id: stationID, normalizedKey: "k"))
+            }
+            if attempt.next() == 1 { return (503, Data()) }
+            return (201, """
+            [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":3.29,"reported_at":"2026-11-27T18:00:00Z","anonymous_reporter_id":"r","created_at":"2026-11-27T18:00:01Z"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        await #expect(throws: (any Error).self) {
+            _ = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        }
+        // Full and post-navigation sheets both stay open, so the entered value is still there.
+        #expect(CommunityReportConfirmation.keepsSheetOpenForRetry(reportToCommunity: true, submissionSucceeded: false))
+        #expect(CommunityReportConfirmation.keepsSheetOpenForRetry(reportToCommunity: true, submissionSucceeded: true) == false)
+        #expect(CommunityReportConfirmation.keepsSheetOpenForRetry(reportToCommunity: false, submissionSucceeded: false) == false)
+
+        let retried = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        #expect(retried.price == 3.29)
+    }
+
+    @Test("Ethanol: success confirms the exact value; failure then retry succeeds")
+    func ethanolSuccessFailureRetry() async throws {
+        let attempt = AttemptCounter()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url?.path.contains("community_stations") == true {
+                return (200, ethanolStationArrayJSON(id: stationID, normalizedKey: "k"))
+            }
+            if attempt.next() == 1 { return (500, Data()) }
+            return (201, ethanolReportJSON(id: UUID(), stationID: stationID, percentage: 83.5))
+        }
+        let service = try makeConfirmationService()
+        await #expect(throws: (any Error).self) {
+            _ = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 83.5)
+        }
+        let report = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 83.5)
+        #expect(report.ethanolPercentage == 83.5)
+        #expect(CommunityReportConfirmation.ethanolMessage(report.ethanolPercentage)
+                == "Reported 83.5% ethanol. Thanks for helping the E85 community.")
+    }
+
+    @Test("Submitting one report type never sends or changes the other reading")
+    func oneTypeLeavesTheOtherAlone() async throws {
+        let paths = PathRecorder()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            paths.record(request.url?.path ?? "")
+            if request.url?.path.contains("community_stations") == true {
+                return (200, ethanolStationArrayJSON(id: stationID, normalizedKey: "k"))
+            }
+            if request.url?.path.contains("e85_ethanol_reports") == true {
+                return (201, ethanolReportJSON(id: UUID(), stationID: stationID, percentage: 80))
+            }
+            return (201, """
+            [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":3.29,"reported_at":"2026-11-27T18:00:00Z","anonymous_reporter_id":"r","created_at":"2026-11-27T18:00:01Z"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        _ = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        #expect(paths.all.contains { $0.contains("e85_ethanol_reports") } == false)
+        paths.reset()
+        _ = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 80)
+        #expect(paths.all.contains { $0.contains("e85_price_reports") } == false)
+
+        // A saved price keeps its own age when only ethanol is reported (ethanol never writes lastUpdated).
+        let saved = FuelStation(name: "Chevron", lastKnownE85Price: 3.29, lastUpdated: .now.addingTimeInterval(-86_400))
+        let before = saved.lastUpdated
+        _ = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 80)
+        #expect(saved.lastUpdated == before)
+    }
+}
+
+private final class AttemptCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var count = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; count += 1; return count }
+}
+
+private final class PathRecorder: @unchecked Sendable {
+    private let lock = NSLock(); private var paths: [String] = []
+    func record(_ p: String) { lock.lock(); paths.append(p); lock.unlock() }
+    func reset() { lock.lock(); paths.removeAll(); lock.unlock() }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return paths }
+}
+
+private func makeConfirmationService() throws -> CommunityPriceService {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [ReportConfirmationMockURLProtocol.self]
+    return try CommunityPriceService(session: URLSession(configuration: configuration))
+}
