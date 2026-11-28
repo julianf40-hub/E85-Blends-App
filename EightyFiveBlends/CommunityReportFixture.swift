@@ -87,12 +87,19 @@ final class CommunityReportFixtureURLProtocol: URLProtocol {
             if let stationID = row["station_id"] as? String {
                 reports[table, default: [:]][stationID] = row
             }
+            // Honor `Prefer: return=minimal` like PostgREST: acknowledge with an empty body.
+            if request.value(forHTTPHeaderField: "Prefer")?.contains("return=minimal") == true {
+                return (201, Data())
+            }
             return (201, json([row]))
         }
 
         let stationID = String((query["station_id"] ?? "").dropFirst(3))
-        if let row = reports[table]?[stationID] { return (200, json([row])) }
-        return (200, json([]))
+        guard let row = reports[table]?[stationID] else { return (200, json([])) }
+        // Return only the selected columns, like PostgREST, so a read never sees the stored reporter ID.
+        let selected = Set((query["select"] ?? "").split(separator: ",").map(String.init))
+        let projected = selected.isEmpty ? row : row.filter { selected.contains($0.key) }
+        return (200, json([projected]))
     }
 
     private static func json(_ value: Any) -> Data {

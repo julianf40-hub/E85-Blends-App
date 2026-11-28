@@ -174,7 +174,7 @@ struct CommunityEthanolReportServiceTests {
                 Issue.record("Unexpected request to \(request.url?.absoluteString ?? "nil")")
                 return (500, Data())
             }
-            #expect(request.value(forHTTPHeaderField: "Prefer") == "return=representation")
+            #expect(request.value(forHTTPHeaderField: "Prefer") == "return=minimal")
             let body = try #require(request.httpBody)
             let json = try #require(
                 JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -435,6 +435,166 @@ struct CommunityReportConfirmationTests {
         _ = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 80)
         #expect(saved.lastUpdated == before)
     }
+
+    // MARK: 85Blends 2.4.2 — reporter-ID-free reads and minimal writes
+
+    private func query(_ request: URLRequest) -> [String: String] {
+        Dictionary((URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") },
+                   uniquingKeysWith: { a, _ in a })
+    }
+
+    private func stationRow() -> Data {
+        """
+        [{"id":"\(stationID.uuidString)","normalized_key":"\(key)","name":"Chevron"}]
+        """.data(using: .utf8)!
+    }
+
+    @Test("Reads select only public fields: no reporter ID, note or app version")
+    func readsOmitReporterID() async throws {
+        let seen = PathRecorder()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url!.path.contains("community_stations") {
+                return (200, """
+                [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+                """.data(using: .utf8)!)
+            }
+            let select = (URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+                .first { $0.name == "select" }?.value ?? ""
+            seen.record(select)
+            if request.url!.path.contains("e85_ethanol_reports") {
+                return (200, """
+                [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","ethanol_percentage":51.0,"reported_at":"2026-11-10T18:00:00Z","created_at":"2026-11-10T18:00:01Z"}]
+                """.data(using: .utf8)!)
+            }
+            return (200, """
+            [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":3.39,"reported_at":"2026-11-27T18:00:00Z","created_at":"2026-11-27T18:00:01Z"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        let price = try await service.fetchLatestPrice(forNormalizedStationKey: key)
+        let ethanol = try await service.fetchLatestEthanolReport(forNormalizedStationKey: key)
+        #expect(price?.latestPrice == 3.39)
+        #expect(ethanol?.latestPercentage == 51.0)
+        #expect(seen.all == [CommunityReportFields.priceRead, CommunityReportFields.ethanolRead])
+        for select in seen.all {
+            #expect(select.contains("reporter") == false)
+            #expect(select.contains("note") == false)
+            #expect(select.contains("app_version") == false)
+        }
+        // Decoding needs no reporter ID either.
+        #expect(price?.latestReport?.reporterID == "")
+    }
+
+    @Test("Writes still send the anonymous ID, ask for a minimal response, and confirm from the submission")
+    func minimalWriteConfirmsSubmittedValue() async throws {
+        let bodies = BodyRecorder()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url!.path.contains("community_stations") {
+                return (200, """
+                [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+                """.data(using: .utf8)!)
+            }
+            #expect(request.value(forHTTPHeaderField: "Prefer") == "return=minimal")
+            bodies.record(request.httpBody ?? Data())
+            return (201, Data())   // empty acknowledgement
+        }
+        let service = try makeConfirmationService()
+        let price = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        let ethanol = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 83.54)
+        #expect(price.price == 3.29)
+        #expect(ethanol.ethanolPercentage == 83.5)
+        #expect(price.reporterID == "" && ethanol.reporterID == "")
+        #expect(CommunityReportConfirmation.priceConfirmation(price.price) == "Reported $3.29/gal.")
+        #expect(CommunityReportConfirmation.ethanolMessage(ethanol.ethanolPercentage).hasPrefix("Reported 83.5% ethanol."))
+        for body in bodies.all {
+            let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect((json["anonymous_reporter_id"] as? String)?.isEmpty == false)
+        }
+    }
+
+    @Test("A newer competing report: confirmation says $3.29, the refreshed station shows $3.39")
+    func newerCompetingReport() async throws {
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url!.path.contains("community_stations") {
+                return (200, """
+                [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+                """.data(using: .utf8)!)
+            }
+            if request.httpMethod == "POST" { return (201, Data()) }
+            // Another driver reported $3.39 a moment later.
+            return (200, """
+            [{"id":"\(UUID().uuidString)","station_id":"\(stationID.uuidString)","price":3.39,"reported_at":"2026-11-27T18:00:05Z","created_at":"2026-11-27T18:00:06Z"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        let submitted = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        let refreshed = try await service.fetchLatestPrice(forNormalizedStationKey: key)
+        #expect(CommunityReportConfirmation.priceConfirmation(submitted.price) == "Reported $3.29/gal.")
+        #expect(refreshed?.latestPrice == 3.39)
+    }
+
+    @Test("A failed refresh after an acknowledged write keeps the success and doesn't offer a retry")
+    func failedRefreshKeepsSuccess() async throws {
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url!.path.contains("community_stations") {
+                return (200, """
+                [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+                """.data(using: .utf8)!)
+            }
+            if request.httpMethod == "POST" { return (201, Data()) }
+            return (503, Data())   // the refresh read fails
+        }
+        let service = try makeConfirmationService()
+        let submitted = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        await #expect(throws: (any Error).self) {
+            _ = try await service.fetchLatestPrice(forNormalizedStationKey: key)
+        }
+        #expect(CommunityReportConfirmation.priceConfirmation(submitted.price) == "Reported $3.29/gal.")
+        #expect(CommunityReportConfirmation.keepsSheetOpenForRetry(reportToCommunity: true, submissionSucceeded: true) == false)
+    }
+
+    @Test("Minimal writes: a failed submission then retry succeeds for both types")
+    func minimalWriteFailureThenRetry() async throws {
+        let attempts = AttemptCounter()
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.url!.path.contains("community_stations") {
+                return (200, """
+                [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+                """.data(using: .utf8)!)
+            }
+            return attempts.next() % 2 == 1 ? (503, Data()) : (201, Data())
+        }
+        let service = try makeConfirmationService()
+        await #expect(throws: (any Error).self) {
+            _ = try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29)
+        }
+        #expect(try await service.submitPriceReport(normalizedStationKey: key, stationID: stationID, price: 3.29).price == 3.29)
+        await #expect(throws: (any Error).self) {
+            _ = try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 83.5)
+        }
+        #expect(try await service.submitEthanolReport(normalizedStationKey: key, stationID: stationID, ethanolPercentage: 83.5).ethanolPercentage == 83.5)
+    }
+
+    @Test("Station registration still returns the server's station ID")
+    func stationRegistrationKeepsID() async throws {
+        ReportConfirmationMockURLProtocol.requestHandler = { [stationID] request in
+            if request.httpMethod == "GET" { return (200, Data("[]".utf8)) }
+            #expect(request.value(forHTTPHeaderField: "Prefer")?.contains("return=representation") == true)
+            return (201, """
+            [{"id":"\(stationID.uuidString)","normalized_key":"k","name":"Chevron"}]
+            """.data(using: .utf8)!)
+        }
+        let service = try makeConfirmationService()
+        let station = try await service.upsertCommunityStation(normalizedStationKey: key, name: "Chevron", streetAddress: nil,
+                                                               city: nil, state: nil, zip: nil, latitude: 33.4, longitude: -112.0)
+        #expect(station.id == stationID)
+    }
+}
+
+private final class BodyRecorder: @unchecked Sendable {
+    private let lock = NSLock(); private var bodies: [Data] = []
+    func record(_ d: Data) { lock.lock(); bodies.append(d); lock.unlock() }
+    var all: [Data] { lock.lock(); defer { lock.unlock() }; return bodies }
 }
 
 private final class AttemptCounter: @unchecked Sendable {

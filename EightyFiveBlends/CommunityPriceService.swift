@@ -30,6 +30,15 @@ enum CommunityPriceServiceError: LocalizedError {
     }
 }
 
+/// 85Blends 2.4.2 — what the client asks the community report tables for. Reads select only public
+/// fields (no anonymous reporter ID); report writes ask for an empty acknowledgement. The anonymous
+/// ID is still SENT with each report, for the backend's abuse controls.
+enum CommunityReportFields {
+    static let priceRead = "id,station_id,price,reported_at,created_at"
+    static let ethanolRead = "id,station_id,ethanol_percentage,reported_at,created_at"
+    static let minimalWritePreference = "return=minimal"
+}
+
 struct CommunityPriceService {
     private static let maximumNoteLength = 500
     private static let defaultTimeoutInterval: TimeInterval = 18
@@ -86,7 +95,8 @@ struct CommunityPriceService {
 
         var components = try reportsEndpointComponents()
         components.queryItems = [
-            URLQueryItem(name: "select", value: "id,station_id,price,reported_at,anonymous_reporter_id,app_version,note,created_at"),
+            // 85Blends 2.4.2 — only the public fields Stations shows; never the reporter ID, app version or note.
+            URLQueryItem(name: "select", value: CommunityReportFields.priceRead),
             URLQueryItem(name: "station_id", value: "eq.\(stationID.uuidString)"),
             URLQueryItem(name: "order", value: "reported_at.desc"),
             URLQueryItem(name: "limit", value: "1")
@@ -120,7 +130,7 @@ struct CommunityPriceService {
         components.queryItems = [
             URLQueryItem(
                 name: "select",
-                value: "id,station_id,ethanol_percentage,reported_at,anonymous_reporter_id,app_version,note,created_at"
+                value: CommunityReportFields.ethanolRead
             ),
             URLQueryItem(name: "station_id", value: "eq.\(stationID.uuidString)"),
             URLQueryItem(name: "order", value: "reported_at.desc,created_at.desc"),
@@ -275,7 +285,9 @@ struct CommunityPriceService {
             functionName: "submitPriceReport",
             payload: AnyEncodable(payload),
             extraHeaders: [
-                "Prefer": "return=representation"
+                // 85Blends 2.4.2 — the write is acknowledged with an empty body; the confirmed
+                // value comes from this submission, so no other reporter's data is returned.
+                "Prefer": CommunityReportFields.minimalWritePreference
             ]
         )
 
@@ -286,7 +298,7 @@ struct CommunityPriceService {
                 normalizedStationKey: normalizedStationKey,
                 price: roundedPrice(price),
                 reportedAt: reportedAt,
-                reporterID: Self.anonymousReporterID,
+                reporterID: "",
                 notes: limitedNotes,
                 createdAt: nil
             )
@@ -346,7 +358,9 @@ struct CommunityPriceService {
             functionName: "submitEthanolReport",
             payload: AnyEncodable(payload),
             extraHeaders: [
-                "Prefer": "return=representation"
+                // 85Blends 2.4.2 — the write is acknowledged with an empty body; the confirmed
+                // value comes from this submission, so no other reporter's data is returned.
+                "Prefer": CommunityReportFields.minimalWritePreference
             ]
         )
 
@@ -356,7 +370,7 @@ struct CommunityPriceService {
                 stationID: resolvedStationID,
                 ethanolPercentage: normalizedPercentage,
                 reportedAt: reportedAt,
-                reporterID: Self.anonymousReporterID,
+                reporterID: "",
                 notes: limitedNotes,
                 createdAt: nil
             )
