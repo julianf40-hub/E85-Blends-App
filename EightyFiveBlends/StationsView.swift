@@ -117,6 +117,10 @@ struct StationsView: View {
     // measure the selected radius from its center, so a search in another area keeps its own
     // center; My Location stays the explicit way back to the driver.
     @State private var liveSearch = StationsLiveSearchState()
+    // 85Blends 2.4.2 — TabView keeps StationsView mounted, so .onAppear runs again every time the
+    // driver returns from another tab. The Classic map's initial fit belongs to the first
+    // appearance only; later appearances keep whatever camera the driver left.
+    @State private var hasFramedClassicMapThisSession = false
     // A new typed-location search (or this view disappearing) cancels a still-in-flight one,
     // preventing a stale geocode result from mutating state after the fact — see
     // searchStationsNearTypedLocation().
@@ -964,11 +968,13 @@ struct StationsView: View {
             // station (section 7's explicit "far saved station must not distort initial
             // view"); the premium map gets its own user+nearest-station framing instead.
             // Classic keeps recenterMap() exactly as before.
+            let isFirstClassicAppearance = hasFramedClassicMapThisSession == false
             if usesPremiumStationsMapPresentation {
                 applyInitialPremiumNearbyFramingIfNeeded()
-            } else {
+            } else if isFirstClassicAppearance {
                 recenterMap()
             }
+            hasFramedClassicMapThisSession = true
             refreshCommunityPricePreviews()
             // UX improvement — auto-populate the Nearby E85 feed on tab open instead of
             // requiring a manual "Find Nearby E85" tap every time. See
@@ -978,7 +984,7 @@ struct StationsView: View {
             // cache hydration just above — its own cooldown check (now backed by
             // stationsSearchStore.lastCurrentLocationSearchAt) decides whether a quiet
             // background refresh is actually warranted right now.
-            performAutomaticNearbySearchIfNeeded()
+            performAutomaticNearbySearchIfNeeded(movesClassicCamera: isFirstClassicAppearance)
         }
         .onDisappear {
             liveSearchTask?.cancel()
@@ -1798,8 +1804,10 @@ struct StationsView: View {
                     // .onChange(of: locationManager.latestCoordinate) handler above), never to
                     // silently cancel an unrelated automatic/manual search that may already be
                     // genuinely awaiting this exact same coordinate fix.
-                    locationManager.requestUserLocation()
-                    AppHaptics.selection()
+                    // 85Blends 2.4.2 — reuses the Pro map's recenter: centers on the known
+                    // location right away (requesting a fresh fix only when it's stale), so My
+                    // Location works even when the driver hasn't moved since the last fix.
+                    premiumRecenterOnUser()
                 } label: {
                     Image(systemName: "location.fill")
                         .font(.caption.weight(.bold))
@@ -2478,7 +2486,10 @@ struct StationsView: View {
     ///      "Find Nearby E85" button (searchNearbyStations(), above) is a real user action and
     ///      is unchanged: it still requests location — and therefore still prompts — regardless
     ///      of authorization status, including `.notDetermined`.
-    private func performAutomaticNearbySearchIfNeeded() {
+    /// `movesClassicCamera` is false when the driver returns to the tab: the refresh still runs on
+    /// its normal schedule and updates stations and the count, but the Classic map keeps the
+    /// camera the driver left (85Blends 2.4.2). The Pro map's framing has its own one-time guard.
+    private func performAutomaticNearbySearchIfNeeded(movesClassicCamera: Bool = true) {
         guard shouldPerformAutomaticNearbySearch() else { return }
 
         if let coordinate = locationManager.latestCoordinate {
@@ -2489,7 +2500,7 @@ struct StationsView: View {
             // PR #53 — same premium/Classic split as the latestCoordinate onChange above.
             if usesPremiumStationsMapPresentation {
                 applyInitialPremiumNearbyFramingIfNeeded()
-            } else {
+            } else if movesClassicCamera {
                 centerMap(on: userCoordinate)
             }
             fetchLiveStations(at: userCoordinate)
