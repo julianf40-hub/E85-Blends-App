@@ -112,6 +112,11 @@ struct StationsView: View {
     @State private var locationSearchValidationMessage: String?
     @State private var isGeocodingLocation = false
     @State private var stationSearchSource: StationSearchSource = .currentLocation
+    // 85Blends 2.4.2 — the live search's center, radius, limit, coverage and outcome, plus which
+    // request is newest (see StationsLiveSearchState). The map-fit buttons and the station count
+    // measure the selected radius from its center, so a search in another area keeps its own
+    // center; My Location stays the explicit way back to the driver.
+    @State private var liveSearch = StationsLiveSearchState()
     // A new typed-location search (or this view disappearing) cancels a still-in-flight one,
     // preventing a stale geocode result from mutating state after the fact — see
     // searchStationsNearTypedLocation().
@@ -417,6 +422,71 @@ struct StationsView: View {
     /// selectedRadius itself, and this initial-framing feature never mutates it either.
     private var selectedRadiusMiles: Double {
         Double(selectedRadius.replacingOccurrences(of: " mi", with: "")) ?? 25
+    }
+
+    /// 85Blends 2.4.2 — center the map fit and station count measure from: the latest search's
+    /// own center, or the driver's last known location before any search has run (e.g. results
+    /// restored from the nearby-search cache). nil only when neither is known, in which case
+    /// both maps keep their pre-2.4.2 "fit every pin" behavior.
+    private var mapFitCenter: CLLocationCoordinate2D? {
+        if let center = liveSearch.center { return center }
+        guard locationManager.isAuthorizedForUserLocation else { return nil }
+        return locationManager.latestCoordinate?.clCoordinate
+    }
+
+    /// 85Blends 2.4.2 — the one list behind both maps' fit button, station count and empty state:
+    /// premiumStationMapItems (saved + live, deduplicated, so a saved station that is also a live
+    /// result counts once) limited to the selected radius of mapFitCenter. nil when no center is
+    /// known yet, in which case both maps keep their old fit-every-pin behavior and show no count.
+    private var stationsInSearchArea: [ProStationMapItem]? {
+        guard let center = mapFitCenter else { return nil }
+        return StationsMapFit.stationsWithinRadius(
+            premiumStationMapItems, coordinate: \.coordinate, center: center, radiusMiles: selectedRadiusMiles
+        )
+    }
+
+    /// The Free map's view of stationsInSearchArea.
+    private var classicMapCoordinatesInRadius: [CLLocationCoordinate2D]? {
+        stationsInSearchArea?.map(\.coordinate)
+    }
+
+    /// Whether the count at the selected radius is a complete total (see StationsMapFit.isCountComplete).
+    private var isStationCountComplete: Bool {
+        liveSearch.isCountComplete(radiusMiles: selectedRadiusMiles)
+    }
+
+    /// 85Blends 2.4.2 — widening the radius past what the latest search covered repeats that search
+    /// (same center, same result limit) through fetchLiveStations(at:limit:), which cancels any
+    /// in-flight search so an older, slower answer can never replace the newer one. Narrowing only
+    /// filters what is already loaded. No search runs before a center is known.
+    private func handleRadiusChange(from oldRadius: String, to newRadius: String) {
+        guard liveSearch.needsSearchForRadiusChange(
+            from: StationsMapFit.miles(oldRadius), to: StationsMapFit.miles(newRadius)
+        ) else { return }
+        guard let request = liveSearch.lastRequest else { return }
+        fetchLiveStations(at: request.center, limit: request.limit)
+    }
+
+    /// Retry after a failed live search: repeats it at the same center, radius and result limit,
+    /// or starts a fresh nearby search when nothing was searched yet. If the radius was changed
+    /// since, it goes back to the failed search's radius so the count and fit match what is retried.
+    private func retryLiveSearch() {
+        guard let request = liveSearch.lastRequest else {
+            searchNearbyStations()
+            return
+        }
+        fetchLiveStations(at: request.center, limit: request.limit, radiusLabel: request.radiusLabel)
+        // Set after the search starts, so the radius change sees it in flight and doesn't search twice.
+        selectedRadius = request.radiusLabel
+    }
+
+    /// Free map: the search area has no station and the last search found none or failed.
+    private var showsMapSearchEmptyState: Bool {
+        StationsSearchEmptyState.isShown(
+            outcome: liveSearch.outcome,
+            isSearching: isSearchingLive,
+            stationsInSearchArea: (classicMapCoordinatesInRadius ?? premiumStationMapItems.map(\.coordinate)).count
+        )
     }
 
     /// Geographically nearest LOCALLY RELEVANT premiumStationMapItems entry to the given
@@ -764,6 +834,11 @@ struct StationsView: View {
             // the identical way; the premium view receives only this Bool, never
             // locationManager itself.
             showsUserLocation: locationManager.isAuthorizedForUserLocation,
+            fitCenter: mapFitCenter,
+            fitRadiusMiles: selectedRadiusMiles,
+            itemsInSearchRadius: stationsInSearchArea,
+            isStationCountComplete: isStationCountComplete,
+            liveSearchOutcome: liveSearch.outcome,
             mapPosition: $mapPosition,
             selectedRadius: $selectedRadius,
             locationSearchText: $locationSearchText,
@@ -778,6 +853,7 @@ struct StationsView: View {
             // an old-map-only concept) irrelevant here. recenterMap() itself is untouched and
             // still backs the old embedded map's own "Show All" button exactly as before.
             onRefresh: searchNearbyStations,
+            onRetrySearch: retryLiveSearch,
             onDirections: { premiumDirectionsMessage(for: $0) },
             // PR D — Save is gone as a separate premium-map action; Favorite now covers every
             // kind (live-only saves+favorites atomically, saved/merged toggles) — see
@@ -931,6 +1007,9 @@ struct StationsView: View {
             // behavior, unchanged.
             guard usesPremiumStationsMapPresentation == false else { return }
             recenterMap()
+        }
+        .onChange(of: selectedRadius) { oldRadius, newRadius in
+            handleRadiusChange(from: oldRadius, to: newRadius)
         }
         .onChange(of: usesPremiumStationsMapPresentation) { _, _ in
             // PR B adversarial audit finding — selectedMapStationID only has meaning for the
@@ -1283,7 +1362,8 @@ struct StationsView: View {
                 communitySyncMessageRow(communityEthanolSyncMessage)
             }
 
-            if let liveSearchError {
+            // The Free map's empty state already shows this message with its action.
+            if let liveSearchError, showsMapSearchEmptyState == false {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
@@ -1647,6 +1727,13 @@ struct StationsView: View {
                 }
             }
 
+            if let inRadius = classicMapCoordinatesInRadius, isSearchingLive == false {
+                Text(StationsMapFit.countText(count: inRadius.count, radiusMiles: selectedRadiusMiles,
+                                              isComplete: isStationCountComplete))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppTheme.Colors.textSecondary)
+            }
+
             ZStack(alignment: .bottomLeading) {
                 Map(position: $mapPosition, interactionModes: .all) {
                     if locationManager.isAuthorizedForUserLocation {
@@ -1673,7 +1760,20 @@ struct StationsView: View {
                 }
                 .mapStyle(.standard)
 
-                if mappableStations.isEmpty, liveMapStations.isEmpty {
+                if showsMapSearchEmptyState {
+                    // 85Blends 2.4.2 — same no-results / Retry state as the Pro map, using
+                    // this map's own radius options (Free can widen to 100 mi).
+                    StationsSearchEmptyState(
+                        outcome: liveSearch.outcome,
+                        message: liveSearchError,
+                        selectedRadius: $selectedRadius,
+                        radiusOptions: radiusOptions,
+                        onRetry: retryLiveSearch,
+                        isCompact: true
+                    )
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if mappableStations.isEmpty, liveMapStations.isEmpty {
                     Text("Enable location or search nearby E85 to center the map near you.")
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(AppTheme.Colors.textSecondary)
@@ -1896,6 +1996,8 @@ struct StationsView: View {
         // geocode was still in flight when Clear Trip was tapped.
         isGeocodingLocation = false
         stationSearchSource = .currentLocation
+        // 85Blends 2.4.2 — the typed search's center no longer applies; fall back to the driver.
+        liveSearch.reset()
         stationListFilter = .all
         AppHaptics.selection()
         // PR #53 — returning to current-location mode after an explicit typed-location
@@ -1904,6 +2006,11 @@ struct StationsView: View {
         // rather than leaving the old typed-location camera in place.
         premiumNearbyFramingState = .pending
         applyInitialPremiumNearbyFramingIfNeeded()
+        // 85Blends 2.4.2 — Clear returns to the driver: empty the typed place and load nearby
+        // results through the normal nearby search, so the count and fit describe the driver's
+        // area instead of an empty list that would read as "0 stations".
+        locationSearchText = ""
+        searchNearbyStations()
     }
 
     private func searchStationsNearTypedLocation() {
@@ -2181,6 +2288,19 @@ struct StationsView: View {
     }
 
     private func recenterMap() {
+        // 85Blends 2.4.2 — fit only the stations within the selected radius of the active
+        // search center (the same list the station count shows). Falls through to the old
+        // fit-every-pin behavior only when no center is known yet.
+        if let center = mapFitCenter, let inRadius = classicMapCoordinatesInRadius {
+            selectedMapStationID = nil
+            mapPosition = .region(StationsMapFit.region(
+                center: center,
+                radiusMiles: selectedRadiusMiles,
+                stationCoordinates: inRadius
+            ))
+            return
+        }
+
         // Union of saved station pins + live nearby pins.
         let allCoordinates: [CLLocationCoordinate2D] =
             mappableStations.map(\.coordinate) +
@@ -2246,12 +2366,16 @@ struct StationsView: View {
             premiumNearbyFramingState = .pending
         }
         stationSearchSource = .currentLocation
+        // 85Blends 2.4.2 — returning to a current-location search: measure from the driver
+        // until fetchLiveStations(at:) records the new search center.
+        liveSearch.reset()
 
         if let coordinate = locationManager.latestCoordinate {
             let userCoordinate = coordinate.clCoordinate
             guard isValidCoordinate(latitude: userCoordinate.latitude, longitude: userCoordinate.longitude) else {
                 liveStations = []
                 liveSearchError = "Current location is unavailable. Try again in a moment."
+                liveSearch.failWithoutRequest()
                 return
             }
 
@@ -2682,12 +2806,14 @@ struct StationsView: View {
         }
     }
 
-    private func fetchLiveStations(at coordinate: CLLocationCoordinate2D, limit: Int = 20) {
+    /// `radiusLabel` defaults to the selected radius; Retry passes the failed search's own radius.
+    private func fetchLiveStations(at coordinate: CLLocationCoordinate2D, limit: Int = 20, radiusLabel requestedRadius: String? = nil) {
         liveSearchTask?.cancel()
 
         guard isValidCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
             liveStations = []
             liveSearchError = "Current location is unavailable. Try again in a moment."
+            liveSearch.failWithoutRequest()
             pendingLiveSearchReason = nil
             isSearchingLive = false
             return
@@ -2696,6 +2822,10 @@ struct StationsView: View {
         pendingLiveSearchReason = nil
         isSearchingLive = true
         liveSearchError = nil
+        // Captured at request time so this search's messages always describe the radius it asked for.
+        let radiusLabel = requestedRadius ?? selectedRadius
+        // Only this request may apply its answer; starting a newer search makes it stale.
+        let request = liveSearch.begin(center: coordinate, radiusLabel: radiusLabel, limit: limit)
 
         // Auto-search cooldown stamp — only for current-location searches (manual tap, header
         // refresh, pull-to-refresh, or the automatic tab-open trigger all funnel through here
@@ -2713,7 +2843,7 @@ struct StationsView: View {
             stationsSearchStore.recordCurrentLocationSearchAttempt(at: .now)
         }
 
-        let radiusValue = Double(selectedRadius.replacingOccurrences(of: " mi", with: "")) ?? 25
+        let radiusValue = request.radiusMiles
         let service = NLRStationService()
 
         liveSearchTask = Task { @MainActor in
@@ -2725,29 +2855,38 @@ struct StationsView: View {
                     radiusMiles: radiusValue,
                     limit: limit
                 )
-                guard Task.isCancelled == false else { return }
+                // An older request finishing after a newer one started must not touch anything.
+                guard Task.isCancelled == false, liveSearch.isCurrent(request) else { return }
                 let results = search.stations
                 if !Self.replacesPreviousResults(coverageComplete: search.coverageComplete, isEmpty: results.isEmpty,
                                                  hasWarning: search.warning != nil) {
                     // An empty answer that is incomplete or a stale fallback is "unknown": keep the current list, both
                     // caches and the widget publisher input exactly as they were — never an authoritative "no stations".
                     liveSearchError = Self.liveSearchMessage(coverageComplete: search.coverageComplete, isEmpty: true,
-                                                             radius: selectedRadius, place: stationSearchSource.displayName,
+                                                             radius: radiusLabel, place: stationSearchSource.displayName,
                                                              hasWarning: search.warning != nil)
+                    // Unknown, not "no stations": the empty map offers Retry, and the count keeps
+                    // describing whatever was loaded before as possibly incomplete.
+                    liveSearch.fail(request)
                     refreshCommunityPricePreviews()
                 } else {
                     // This device's search time. The app caches record when THIS device searched; the catalogue's own
                     // source time (older for a proxy cache hit) is not persisted in them and is never relabeled as new.
                     let fetchedAt = Date()
                     liveStations = results
+                    liveSearch.succeed(request, stationCount: results.count,
+                                       coverageComplete: search.coverageComplete && search.warning == nil,
+                                       cappedByLimit: search.isCappedByLimit,
+                                       farthestReturnedMiles: results.map(\.distanceMiles).max())
                     // Cross-launch cache (2.3.2, PR #54, section 39) — a real, fresh network result
                     // always fully supersedes any provisional disk-restored preview; explicit here
                     // as a safety net even though every reachable path already resolves this flag
                     // before a fetch can start (see validateProvisionalPersistedPreviewIfNeeded).
                     isShowingUnvalidatedPersistedStations = false
                     if let message = Self.liveSearchMessage(coverageComplete: search.coverageComplete, isEmpty: results.isEmpty,
-                                                            radius: selectedRadius, place: stationSearchSource.displayName,
-                                                            hasWarning: search.warning != nil) {
+                                                            radius: radiusLabel, place: stationSearchSource.displayName,
+                                                            hasWarning: search.warning != nil,
+                                                            canWiden: StationsMapFit.nextRadius(after: radiusLabel, in: radiusOptions) != nil) {
                         liveSearchError = message
                     }
                     // Shares this completed search with manually opened Pump Mode, so a
@@ -2773,7 +2912,7 @@ struct StationsView: View {
                     refreshCommunityPricePreviews()
                 }
             } catch {
-                guard Task.isCancelled == false else { return }
+                guard Task.isCancelled == false, liveSearch.isCurrent(request) else { return }
                 if case NRELServiceError.catalogueNotConfigured = error {
                     liveSearchError = "Live station search is not available right now. Saved stations still work offline."
                 } else if let urlError = error as? URLError,
@@ -2782,6 +2921,9 @@ struct StationsView: View {
                 } else {
                     liveSearchError = "Live station search failed. Saved stations still work offline."
                 }
+                // Earlier results stay on screen, no longer counted as a complete total. Retry
+                // repeats this request (same center, radius and limit).
+                liveSearch.fail(request)
                 refreshCommunityPricePreviews()
             }
             // PR #53 — after either outcome, give the premium map's one-time initial nearby
@@ -2802,8 +2944,9 @@ struct StationsView: View {
 
     /// Only a complete, empty answer may say "no stations". An incomplete answer keeps whatever real stations
     /// it found but says coverage couldn't be confirmed. nil = complete with stations (no message).
+    /// `canWiden` is false at the largest radius the map offers, where suggesting a larger one would be wrong.
     nonisolated static func liveSearchMessage(coverageComplete: Bool, isEmpty: Bool, radius: String, place: String,
-                                              hasWarning: Bool = false) -> String? {
+                                              hasWarning: Bool = false, canWiden: Bool = true) -> String? {
         // A stale fallback: whatever is shown is the catalogue's saved answer, and live search is temporarily down.
         if hasWarning {
             return isEmpty
@@ -2815,7 +2958,10 @@ struct StationsView: View {
                 ? "Couldn't confirm E85 stations near \(place) right now. Saved stations still work offline."
                 : "Showing the E85 stations found so far — coverage near \(place) couldn't be confirmed."
         }
-        return isEmpty ? "No E85 stations found within \(radius) of \(place). Try selecting a larger radius above." : nil
+        guard isEmpty else { return nil }
+        return canWiden
+            ? "No E85 stations found within \(radius) of \(place). Try selecting a larger radius above."
+            : "No E85 stations found within \(radius) of \(place)."
     }
 
     private func isValidCoordinate(latitude: Double, longitude: Double) -> Bool {

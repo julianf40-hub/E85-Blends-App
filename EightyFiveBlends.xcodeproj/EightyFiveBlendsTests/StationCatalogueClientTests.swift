@@ -166,6 +166,13 @@ struct StationCatalogueClientTests {
         #expect(result.stations.map(\.nlrID) == [3, 2], "nearest in-radius first; 4 is in radius but beyond the limit; 1 is out of radius")
         #expect(result.stations.allSatisfy { $0.distanceMiles <= 10 })
         #expect(result.coverageComplete)
+        // 85Blends 2.4.2 — the cap is visible to callers: 3 were in radius, only 2 came back.
+        #expect(result.inRadiusCount == 3)
+        #expect(result.isCappedByLimit)
+        let uncapped = try NLRStationService.decode(Self.payload(for: body, stations: stations, complete: true), cell: cell, bucket: 10,
+                                                    latitude: user.lat, longitude: user.lon, radiusMiles: 10, limit: 20)
+        #expect(uncapped.inRadiusCount == 3)
+        #expect(uncapped.isCappedByLimit == false)
     }
 
     @Test func incompleteZeroIsUnknownNotNoStations() throws {
@@ -344,6 +351,10 @@ struct StationCatalogueClientTests {
         #expect(msg(false, true)?.hasPrefix("Couldn't confirm") == true)
         #expect(msg(false, false)?.contains("couldn't be confirmed") == true)
         #expect(msg(false, true)?.contains("No E85 stations") == false && msg(false, false)?.contains("No E85 stations") == false)
+        // 85Blends 2.4.2 — at the largest radius there is no larger one to suggest.
+        #expect(msg(true, true)?.contains("Try selecting a larger radius") == true)
+        #expect(StationsView.liveSearchMessage(coverageComplete: true, isEmpty: true, radius: "100 mi", place: "Ely, NV", canWiden: false)
+                == "No E85 stations found within 100 mi of Ely, NV.")
     }
 
     // MARK: Transport via stub

@@ -254,6 +254,12 @@ nonisolated struct StationCatalogueSearchResult: Equatable {
     let cacheState: String
     /// Present only on a stale fallback: the stations are usable, but this was NOT a successful refresh.
     var warning: StationCatalogueWarning? = nil
+    /// 85Blends 2.4.2 — how many valid stations were inside the radius BEFORE `limit` was applied, so callers can
+    /// tell a capped list ("nearest N") from a complete one. nil when not computed (e.g. hand-built test values).
+    var inRadiusCount: Int? = nil
+
+    /// True when `limit` cut the in-radius list, so `stations` is only the nearest part of it.
+    var isCappedByLimit: Bool { (inRadiusCount ?? stations.count) > stations.count }
 }
 
 private nonisolated struct StationCatalogueV2Warning: Decodable {
@@ -387,7 +393,8 @@ struct NLRStationService {
         return StationCatalogueSearchResult(stations: Array(sorted.prefix(max(0, limit))), coverageComplete: complete,
                                             candidateCount: decoded.fuelStations.count, sourceFetchedAt: sourceFetchedAt,
                                             servedAt: servedAt, cacheState: decoded.cache,
-                                            warning: try Self.validatedWarning(decoded.warning, cache: decoded.cache))
+                                            warning: try Self.validatedWarning(decoded.warning, cache: decoded.cache),
+                                            inRadiusCount: sorted.count)
     }
 
     /// Retry ceiling per warning code: the rate-limited budget wait can reach an hour; other stale reasons can't.

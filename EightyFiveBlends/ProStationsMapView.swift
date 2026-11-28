@@ -188,6 +188,20 @@ struct ProStationsMapView: View {
     /// stays fully independent of location authorization/lifecycle; StationsView computes it the
     /// same way the existing embedded map does (locationManager.isAuthorizedForUserLocation).
     let showsUserLocation: Bool
+    /// 85Blends 2.4.2 — active search center (StationsView.mapFitCenter) and selected radius.
+    /// The fit button and the station count both use itemsInSearchRadius, derived from these.
+    /// fitCenter is nil only before any search or location fix, when the fit keeps its old
+    /// fit-every-pin behavior and no count is shown.
+    let fitCenter: CLLocationCoordinate2D?
+    let fitRadiusMiles: Double
+    /// `items` within fitRadiusMiles of fitCenter — StationsView.stationsInSearchArea, the same list
+    /// the Free map uses. nil when no center is known.
+    let itemsInSearchRadius: [ProStationMapItem]?
+    /// False when the loaded list may be missing stations inside the radius (result cap, partial
+    /// coverage, or a wider search that hasn't loaded) — the count then says "Showing N stations".
+    let isStationCountComplete: Bool
+    /// How the latest live search ended; drives the empty state (no results vs. failure).
+    let liveSearchOutcome: StationsLiveSearchOutcome
 
     // Shared state — same source of truth as the existing embedded map/search, never a second
     // independent copy (see PR B section 45/69/70).
@@ -203,6 +217,8 @@ struct ProStationsMapView: View {
     let onClearLocationSearch: () -> Void
     let onRecenterUser: () -> Void
     let onRefresh: () -> Void
+    /// Repeats the latest search around the same center after a failure.
+    let onRetrySearch: () -> Void
     let onDirections: (PremiumStationMapSelection) -> String?
     // PR D — Save is gone as a separate action; Favorite now covers every kind (live-only
     // saves+favorites atomically, saved/merged toggles) — see the action row below and
@@ -453,6 +469,19 @@ struct ProStationsMapView: View {
     /// recenterMap() itself is untouched and still backs the old embedded map's own Show All.
     private func fitAllStations() {
         AppHaptics.selection()
+        // 85Blends 2.4.2 — fit the selected search area (the same stations the count shows),
+        // never every saved pin in the driver's history.
+        if let fitCenter, let inRadius = itemsInSearchRadius {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                mapPosition = .region(StationsMapFit.region(
+                    center: fitCenter,
+                    radiusMiles: fitRadiusMiles,
+                    stationCoordinates: inRadius.map(\.coordinate)
+                ))
+            }
+            return
+        }
+
         let coordinates = items.map(\.coordinate)
         guard coordinates.isEmpty == false else { return }
 
@@ -603,40 +632,66 @@ struct ProStationsMapView: View {
         // inset above the tab bar/home indicator (see PR B section 79) with no hardcoded value.
         .ignoresSafeArea(edges: .bottom)
         .overlay {
-            if items.isEmpty {
+            if hasNoStationsInSearchArea {
                 emptyOrLoadingOverlay
             }
         }
     }
 
+    /// The empty-map card already shows the search's message (no results, or failure), so the
+    /// header doesn't repeat it.
+    private var showsSearchMessageInEmptyState: Bool {
+        StationsSearchEmptyState.isShown(outcome: liveSearchOutcome, isSearching: isLoadingStations,
+                                         stationsInSearchArea: (itemsInSearchRadius ?? items).count)
+    }
+
+    /// 85Blends 2.4.2 — the empty state is about the search area: a saved station hundreds of
+    /// miles away doesn't make a Phoenix (or Ely) search "non-empty". Falls back to all items when
+    /// no search center is known yet.
+    private var hasNoStationsInSearchArea: Bool {
+        (itemsInSearchRadius ?? items).isEmpty
+    }
+
     @ViewBuilder
     private var emptyOrLoadingOverlay: some View {
-        VStack(spacing: 10) {
-            // Final pre-merge gate fix (section 3/7) — this must show the Searching state
-            // while a pending automatic/manual nearby search is still waiting on a location
-            // fix, not only once the network fetch itself has started (isLoadingStations
-            // covers both; the old isSearchingLive-only check left this false, and the "No E85
-            // stations loaded yet." + Find Nearby button, misleadingly, while GPS was resolving).
-            if isLoadingStations {
-                ProgressView()
-                Text("Searching for nearby E85…")
-            } else {
-                Image(systemName: "fuelpump")
-                    .font(.system(size: 32))
-                    .foregroundStyle(AppTheme.Colors.textMuted)
-                Text("No E85 stations loaded yet.")
-                Button("Find Nearby E85", action: onRefresh)
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.Colors.primaryGreen)
+        if showsSearchMessageInEmptyState {
+            // 85Blends 2.4.2 — no results (next radius) or failure (Retry), shared with the Free map.
+            StationsSearchEmptyState(
+                outcome: liveSearchOutcome,
+                message: liveSearchError,
+                selectedRadius: $selectedRadius,
+                radiusOptions: radiusOptions,
+                onRetry: onRetrySearch
+            )
+            .padding(40)
+        } else {
+            VStack(spacing: 10) {
+                // Final pre-merge gate fix (section 3/7) — this must show the Searching state
+                // while a pending automatic/manual nearby search is still waiting on a location
+                // fix, not only once the network fetch itself has started (isLoadingStations
+                // covers both; the old isSearchingLive-only check left this false, and the "No E85
+                // stations loaded yet." + Find Nearby button, misleadingly, while GPS was resolving).
+                if isLoadingStations {
+                    ProgressView()
+                    Text("Searching for nearby E85…")
+                } else {
+                    Image(systemName: "fuelpump")
+                        .font(.system(size: 32))
+                        .foregroundStyle(AppTheme.Colors.textMuted)
+                    Text("No E85 stations loaded yet.")
+                    Button("Find Nearby E85", action: onRefresh)
+                        .buttonStyle(.borderedProminent)
+                        .tint(AppTheme.Colors.primaryGreen)
+                }
             }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(AppTheme.Colors.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(20)
+            // See headerBar's own comment on this same audit finding (AN).
+            .background(AppTheme.Colors.elevatedCardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(40)
         }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(AppTheme.Colors.textSecondary)
-        .multilineTextAlignment(.center)
-        .padding(20)
-        // See headerBar's own comment on this same audit finding (AN).
-        .background(AppTheme.Colors.elevatedCardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .padding(40)
     }
 
     // MARK: Header / search / radius
@@ -724,6 +779,14 @@ struct ProStationsMapView: View {
                 }
             }
 
+            if let inRadius = itemsInSearchRadius, isLoadingStations == false {
+                Text(StationsMapFit.countText(count: inRadius.count, radiusMiles: fitRadiusMiles,
+                                              isComplete: isStationCountComplete))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppTheme.Colors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             if let locationSearchValidationMessage {
                 Text(locationSearchValidationMessage)
                     .font(.caption)
@@ -731,7 +794,7 @@ struct ProStationsMapView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let liveSearchError {
+            if let liveSearchError, showsSearchMessageInEmptyState == false {
                 Text(liveSearchError)
                     .font(.caption)
                     .foregroundStyle(AppTheme.Colors.textSecondary)
@@ -746,7 +809,7 @@ struct ProStationsMapView: View {
             // isLoadingStations directly (final pre-merge gate fix - this now also covers the
             // location-wait sub-phase of a pending nearby search, not just the network fetch
             // itself, per section 8: the same copy covers both without exposing which phase).
-            if isLoadingStations, items.isEmpty == false {
+            if isLoadingStations, hasNoStationsInSearchArea == false {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text("Updating stations…")
@@ -799,7 +862,7 @@ struct ProStationsMapView: View {
     private var mapControls: some View {
         VStack(spacing: 10) {
             mapControlButton(systemImage: "location.fill", label: "Center on my location", action: onRecenterUser)
-            mapControlButton(systemImage: "map", label: "Show all stations", action: fitAllStations)
+            mapControlButton(systemImage: "map", label: "Show stations in search area", action: fitAllStations)
             mapControlButton(
                 systemImage: "star.fill",
                 label: "Favorite stations",
