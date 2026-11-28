@@ -598,15 +598,8 @@ struct StationsView: View {
         }
 
         if let saved = item.savedStation, saved.lastKnownE85Price > 0 {
-            let days = StationDataValidation.daysSince(saved.lastUpdated)
-            let tier = StationDataValidation.priceFreshnessTier(hasPrice: true, daysSinceUpdate: days)
-            let freshnessLabel: String
-            switch tier {
-            case .noPrice: freshnessLabel = "No Price"
-            case .fresh: freshnessLabel = "Fresh"
-            case .checkPrice: freshnessLabel = "Check Price"
-            case .stale: freshnessLabel = "Stale"
-            }
+            // 85Blends 2.4.2 — the saved price's own age, worded exactly like the Classic card.
+            let freshnessLabel = StationSavedPriceAgeText.caption(lastUpdated: saved.lastUpdated)
             var supportingText: String?
             if let community, let latestPrice = community.latestPrice, let latestReportedAt = community.latestReportedAt {
                 supportingText = "Community \(latestPrice.communityPriceText)/gal · \(latestReportedAt.communityReportedText)"
@@ -2247,10 +2240,13 @@ struct StationsView: View {
         station.zipCode = draft.zipCode
         station.latitude = draft.latitude
         station.longitude = draft.longitude
+        // 85Blends 2.4.2 — only a changed price restarts the price's age.
+        if StationSavedPriceAgeText.editRestartsPriceAge(oldPrice: station.lastKnownE85Price, newPrice: draft.lastKnownE85Price) {
+            station.lastUpdated = .now
+        }
         station.lastKnownE85Price = draft.lastKnownE85Price
         station.notes = draft.notes
         station.isFavorite = draft.isFavorite
-        station.lastUpdated = .now
         station.updatedAt = .now
         do {
             try modelContext.save()
@@ -4410,10 +4406,7 @@ private struct StationRowCard: View {
     /// underneath the "No price yet" placeholder already shown as the value.
     private var primaryPriceCaptionText: String? {
         if localPriceIsPrimary {
-            let dayText = Calendar.current.isDateInToday(station.lastUpdated)
-                ? "Updated today"
-                : "\(daysSincePriceUpdate) day\(daysSincePriceUpdate == 1 ? "" : "s") ago"
-            return priceFreshnessBadgeLabel == "Fresh" ? dayText : "\(dayText) · \(priceFreshnessBadgeLabel)"
+            return StationSavedPriceAgeText.caption(lastUpdated: station.lastUpdated)
         }
         if let communityPrice {
             return communityPrice.reportedAt.communityReportedText
@@ -5504,6 +5497,28 @@ extension Double {
             return "E\(Int(normalized))"
         }
         return "E\(String(format: "%.1f", normalized))"
+    }
+}
+
+/// 85Blends 2.4.2 — the one wording for how old a SAVED (local) E85 price is, shared by the
+/// Free/Classic station card and the Pro map card so both show the price's own age:
+/// "Updated today", "1 day ago", "9 days ago · Check Price", "20 days ago · Stale".
+/// Only the price's own timestamp (FuelStation.lastUpdated) is used; ethanol keeps its own.
+enum StationSavedPriceAgeText {
+    static func caption(lastUpdated: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let days = StationDataValidation.daysSince(lastUpdated, asOf: now, calendar: calendar)
+        let dayText = days == 0 ? "Updated today" : "\(days) day\(days == 1 ? "" : "s") ago"
+        switch StationDataValidation.priceFreshnessTier(hasPrice: true, daysSinceUpdate: days) {
+        case .fresh, .noPrice: return dayText
+        case .checkPrice: return "\(dayText) · Check Price"
+        case .stale: return "\(dayText) · Stale"
+        }
+    }
+
+    /// Whether saving a station edit should restart the price's age: only when the price itself
+    /// changed. Renaming, moving or adding notes must not make an old price look new.
+    static func editRestartsPriceAge(oldPrice: Double, newPrice: Double) -> Bool {
+        abs(oldPrice - newPrice) >= 0.005
     }
 }
 
