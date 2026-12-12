@@ -348,7 +348,9 @@ struct MoreView: View {
             // and for Pro users, who already have the widget).
             if NearbyE85WidgetPromo.isShown(
                 isEntitlementPending: SubscriptionManager.shared.isInitialEntitlementResolutionPending,
-                isPro: SubscriptionManager.shared.isProUser
+                isPro: SubscriptionManager.shared.isProUser,
+                hasAuthoritativeProStatus: SubscriptionManager.shared.hasAuthoritativeProStatus,
+                isDebugProOverrideActive: SubscriptionManager.shared.isDebugProOverrideActive
             ) {
                 ProFeatureLockView(
                     icon: "fuelpump.fill",

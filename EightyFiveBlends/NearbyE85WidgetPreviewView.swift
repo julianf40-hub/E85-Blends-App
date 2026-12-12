@@ -78,9 +78,13 @@ struct NearbyE85WidgetPreviewView: View {
 }
 
 /// Who sees the More card: only a confirmed Free user — never while the entitlement is still
-/// unknown (so a Pro user never sees it flash), and never a Pro user.
+/// unknown (so a Pro user never sees it flash), never a Pro user, and (2.4.2) never when the
+/// first entitlement lookup failed, e.g. an offline launch with nothing cached: "pending" ends
+/// on a failed lookup too, so `isPro == false` alone cannot tell Free from "we don't know". The
+/// Developer Pro Override counts as an answer, as it does for the widget's own access status.
 enum NearbyE85WidgetPromo {
-    static func isShown(isEntitlementPending: Bool, isPro: Bool) -> Bool {
-        isEntitlementPending == false && isPro == false
+    static func isShown(isEntitlementPending: Bool, isPro: Bool,
+                        hasAuthoritativeProStatus: Bool, isDebugProOverrideActive: Bool = false) -> Bool {
+        isEntitlementPending == false && isPro == false && (hasAuthoritativeProStatus || isDebugProOverrideActive)
     }
 }
