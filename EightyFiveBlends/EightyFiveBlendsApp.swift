@@ -161,6 +161,9 @@ struct EightyFiveBlendsApp: App {
                 .preferredColorScheme(
                     ThemePreferenceOption(rawValue: themePreference)?.colorScheme
                 )
+                #if INTERNAL_BUILD
+                .internalLayoutDiagnostics()
+                #endif
                 .onAppear {
                     AppTheme.applyTabBarAppearance()
                     if !locationManager.isAuthorizedForUserLocation { NearbyE85Publisher.revokeLocation() }

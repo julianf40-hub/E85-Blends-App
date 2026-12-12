@@ -4,6 +4,8 @@ import Foundation
 /// reaching the shared community backend.
 ///
 /// Release builds: `makeService()` is exactly `CommunityPriceService()`.
+/// INTERNAL_BUILD: always in memory (default: every POST succeeds; `fail-once` makes the first POST per table 503).
+/// Nothing leaves the device, and `CommunityPriceService` itself refuses any other session.
 /// Debug builds: the same, unless the app is launched with the environment variable
 /// `E85_COMMUNITY_REPORT_FIXTURE=fail-once`. Then every community request in Stations is answered
 /// in memory: the first price POST and the first ethanol POST fail with HTTP 503, later POSTs
@@ -12,33 +14,57 @@ import Foundation
 /// differs.
 enum CommunityReportFixture {
     static func makeService() throws -> CommunityPriceService {
+        #if INTERNAL_BUILD
+        // Internal builds are always in-memory (and CommunityPriceService itself enforces it too).
+        return try CommunityPriceService(session: inMemorySession)
+        #else
         #if DEBUG
         if let session = fixtureSession {
             return try CommunityPriceService(session: session)
         }
         #endif
         return try CommunityPriceService()
+        #endif
     }
 
-    #if DEBUG
+    #if DEBUG || INTERNAL_BUILD
     static let environmentKey = "E85_COMMUNITY_REPORT_FIXTURE"
 
-    private static let fixtureSession: URLSession? = {
-        guard ProcessInfo.processInfo.environment[environmentKey] == "fail-once" else { return nil }
+    /// `fail-once` only changes WHICH in-memory behavior is used (first POST per table answers 503). It can never
+    /// select a live transport.
+    static var failsFirstSubmission: Bool {
+        ProcessInfo.processInfo.environment[environmentKey] == "fail-once"
+    }
+
+    static let inMemorySession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CommunityReportFixtureURLProtocol.self]
         return URLSession(configuration: configuration)
     }()
+
+    static func isInMemory(_ session: URLSession) -> Bool {
+        session.configuration.protocolClasses?.first is CommunityReportFixtureURLProtocol.Type
+    }
+
+    #if !INTERNAL_BUILD
+    private static let fixtureSession: URLSession? = failsFirstSubmission ? inMemorySession : nil
+    #endif
     #endif
 }
 
-#if DEBUG
+#if DEBUG || INTERNAL_BUILD
 /// In-memory stand-in for the three community REST tables Stations uses.
 final class CommunityReportFixtureURLProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var stationIDs: [String: UUID] = [:]
     private static var reports: [String: [String: [String: Any]]] = [:]   // table -> station id -> row
     private static var failedOnce: Set<String> = []
+
+    /// Test inspection: rows the fixture has stored (and therefore proof a request was served in memory).
+    static func storedRowCount(table: String) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return reports[table]?.count ?? 0
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -81,7 +107,7 @@ final class CommunityReportFixtureURLProtocol: URLProtocol {
         }
 
         if request.httpMethod == "POST" {
-            if failedOnce.contains(table) == false {
+            if CommunityReportFixture.failsFirstSubmission, failedOnce.contains(table) == false {
                 failedOnce.insert(table)
                 return (503, json(["message": "Fixture: first \(table) submission fails"]))
             }

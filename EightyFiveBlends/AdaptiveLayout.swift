@@ -129,6 +129,9 @@ struct AdaptiveColumnsLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        #if INTERNAL_BUILD
+        InternalLayoutRecorder.shared.recordColumns(width: Double(bounds.width), expanded: layoutClass(for: proposal) == .expanded)
+        #endif
         if layoutClass(for: proposal) == .expanded, proposal.width != nil, subviews.count == 2 {
             let frames = AdaptiveLayoutPolicy.columnFrames(forContentWidth: bounds.width)
             let columnProposal = ProposedViewSize(width: frames.columnWidth, height: nil)
@@ -164,6 +167,9 @@ struct ReadableWidthLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let content = subviews.first else { return }
+        #if INTERNAL_BUILD
+        if let given = proposal.width { InternalLayoutRecorder.shared.recordReadable(width: Double(given)) }
+        #endif
         guard let width = proposal.width, width > maximumWidth else {
             content.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
             return

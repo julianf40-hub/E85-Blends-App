@@ -61,7 +61,18 @@ struct CommunityPriceService {
             throw CommunityPriceServiceError.notConfigured
         }
 
+        #if INTERNAL_BUILD
+        // 85Blends 2.4.2 — Internal builds must never reach the production community backend. Fail closed:
+        // whatever session the caller supplied, only an in-memory fixture session or a test-intercepted one
+        // survives; every other session is replaced. No runtime flag, environment variable or default alters this.
+        if CommunityReportFixture.isInMemory(session) || ReferralAnalyticsSafetyPolicy.isInterceptedTestSession(session) {
+            self.session = session
+        } else {
+            self.session = CommunityReportFixture.inMemorySession
+        }
+        #else
         self.session = session
+        #endif
         self.identityAvailability = identityAvailability
 
         let decoder = JSONDecoder()
@@ -74,6 +85,11 @@ struct CommunityPriceService {
         encoder.dateEncodingStrategy = .iso8601
         self.encoder = encoder
     }
+
+    #if DEBUG || INTERNAL_BUILD
+    /// Inspection hook for the Internal isolation tests: true when this instance's transport is the in-memory fixture.
+    var usesInMemoryTransport: Bool { CommunityReportFixture.isInMemory(session) }
+    #endif
 
     private static var defaultSession: URLSession {
         let configuration = URLSessionConfiguration.default
@@ -650,6 +666,12 @@ struct CommunityPriceService {
             #endif
         }
 
+        #if INTERNAL_BUILD
+        // Second, independent barrier: no request leaves this service on a live transport in an Internal build.
+        guard CommunityReportFixture.isInMemory(session) || ReferralAnalyticsSafetyPolicy.isInterceptedTestSession(session) else {
+            throw CommunityPriceServiceError.notConfigured
+        }
+        #endif
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw CommunityPriceServiceError.invalidResponse
