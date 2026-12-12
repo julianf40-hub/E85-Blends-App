@@ -43,12 +43,14 @@ struct ThemeContrastAcrossModesTests {
             let texts: [(String, Color, Double)] = [("primary", AppTheme.Colors.textPrimary, 7), ("secondary", AppTheme.Colors.textSecondary, 4.5), ("muted", AppTheme.Colors.textMuted, 4.5)]
             for (textName, color, wanted) in texts {
                 for (bgName, bg) in backgrounds {
-                    // Known gap (not changed in 2.4.2; dark-mode colors were not part of the approved correction): Dark-mode
-                    // muted text on an elevated card measures 4.42:1, just under 4.5. Pinned at 4.4 so it cannot get worse.
-                    let minimum = (mode == .dark && textName == "muted") ? min(wanted, 4.4) : wanted
+                    // Muted text on an elevated card in Dark mode was 4.42:1; 2.4.2 raised it to 4.7:1+. The floor is the real 4.5 minimum.
+                    let minimum = wanted
                     let value = ratio(rgb(color, dark: dark), rgb(bg, dark: dark))
                     table += "\(mode.rawValue) | \(textName) on \(bgName): \(String(format: "%.2f", value)):1 (min \(minimum))\n"
                     #expect(value >= minimum, "\(mode.rawValue) \(textName) on \(bgName) = \(value)")
+                    if mode == .dark, textName == "muted", bgName == "elevated card" {
+                        #expect(value >= 4.7, "approved Dark muted-on-elevated-card target is 4.7:1, got \(value)")
+                    }
                 }
             }
         }

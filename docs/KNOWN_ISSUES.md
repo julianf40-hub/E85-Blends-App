@@ -51,5 +51,4 @@ release (a new layout and interaction model, outside the 2.4.2 scope). See the 2
 
 ## 2.4.2 — Dark-mode muted text contrast
 
-Muted text on elevated cards in Dark mode measures 4.42:1 (OLED Dark and Light pass 4.5:1 everywhere). Not changed
-in 2.4.2.
+Fixed in 2.4.2: Dark-mode muted text on elevated cards was 4.42:1 and is now 4.7:1 (Light and OLED Dark already passed 4.5:1).

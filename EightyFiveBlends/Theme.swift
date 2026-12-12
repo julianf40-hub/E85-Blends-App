@@ -185,8 +185,8 @@ enum AppTheme {
         }
 
         static var textMuted: Color {
-            // Light: #667085 — muted slate for hints/captions (2.4.2: was #8A95A5, 3.0:1 on white; now 4.9:1).
-            dynamic(light: LightTextPalette.muted, dark: Color(red: 0.42, green: 0.52, blue: 0.62), oled: Color(red: 0.40, green: 0.50, blue: 0.60))
+            // Light: #667085 — muted slate for hints/captions (2.4.2: was #8A95A5, 3.0:1 on white; now 4.9:1). Dark: +0.02 per channel in 2.4.2 so it reaches 4.7:1 on elevated cards (was 4.42:1).
+            dynamic(light: LightTextPalette.muted, dark: Color(red: 0.44, green: 0.54, blue: 0.64), oled: Color(red: 0.40, green: 0.50, blue: 0.60))
         }
 
         static var darkBlue: Color { textMuted }
