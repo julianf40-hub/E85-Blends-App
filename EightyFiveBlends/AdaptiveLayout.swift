@@ -1,0 +1,181 @@
+//
+//  AdaptiveLayout.swift
+//  EightyFiveBlends
+//
+//  85Blends 2.4.2 — one adaptive layout policy for every screen, driven only by the space a screen is actually given
+//  (and the Dynamic Type size), never by device model, idiom or orientation.
+//
+//  * Compact (every iPhone width today, a folded iPhone Duo, any narrow window): screens render exactly as before. The
+//    containers below fall back to the same VStack geometry the screens already used, so compact layouts are unchanged.
+//  * Expanded (a wide window, e.g. an unfolded foldable): selected screens place two columns side by side, and
+//    single-column screens stop stretching past a readable width.
+//
+//  The decision is made inside SwiftUI's layout pass from the width the container is proposed, so there is no
+//  measured @State, no GeometryReader, and no first frame drawn in the wrong layout. Switching between compact and
+//  expanded keeps every child's view identity (the same two children are placed differently), so @State inside the
+//  columns, focus, a Map's camera and in-flight tasks survive a fold, unfold or window resize.
+//
+//  Breakpoints (content width, i.e. inside the screen's existing 16 pt margins):
+//  * Two columns need two columns of at least `minimumColumnWidth` plus the gutter. 340 pt is the narrowest content
+//    width the compact screens are already laid out for on current iPhones (375-pt-class phones give 343 pt), so each
+//    expanded column is never narrower than a compact screen the app already supports.
+//    Standard text sizes: 340 + 20 + 340 = 700 pt. Larger text sizes need wider columns: xLarge/xxLarge 380
+//    (780 pt), xxxLarge 420 (860 pt). Accessibility sizes always stay single-column: a two-column layout at those
+//    sizes would only wrap every label.
+//  * Every current iPhone (portrait content width at most ~408 pt) is below every threshold, so compact iPhones never
+//    see the expanded layout.
+//  * Readable width: single-column content is limited to 720 pt and centred when the space is wider.
+//
+
+import SwiftUI
+
+enum AdaptiveLayoutClass: Equatable, Sendable {
+    case compact
+    case expanded
+}
+
+enum AdaptiveLayoutPolicy {
+    /// Space between the two columns of an expanded layout.
+    static let columnGutter: CGFloat = 20
+    /// The widest single column of text-heavy content; wider space is left as margin.
+    static let readableContentWidth: CGFloat = 720
+    /// The widest both columns together may become; wider space is left as margin.
+    static let maximumColumnsWidth: CGFloat = 1_100
+
+    /// The narrowest column an expanded layout may use at this text size, or nil when the text size calls for a single
+    /// column at any width.
+    static func minimumColumnWidth(for dynamicTypeSize: DynamicTypeSize) -> CGFloat? {
+        if dynamicTypeSize.isAccessibilitySize { return nil }
+        switch dynamicTypeSize {
+        case .xSmall, .small, .medium, .large: return 340
+        case .xLarge, .xxLarge: return 380
+        default: return 420
+        }
+    }
+
+    /// The content width from which two columns are used, or nil when this text size never uses two columns.
+    static func twoColumnThreshold(for dynamicTypeSize: DynamicTypeSize) -> CGFloat? {
+        minimumColumnWidth(for: dynamicTypeSize).map { $0 * 2 + columnGutter }
+    }
+
+    /// The layout for the content width a screen was given (inside its own margins).
+    static func layoutClass(forContentWidth width: CGFloat?, dynamicTypeSize: DynamicTypeSize) -> AdaptiveLayoutClass {
+        guard let width, width.isFinite, let threshold = twoColumnThreshold(for: dynamicTypeSize) else { return .compact }
+        return width >= threshold ? .expanded : .compact
+    }
+
+    /// The width readable single-column content is given inside `availableWidth`.
+    static func readableWidth(forAvailableWidth width: CGFloat) -> CGFloat {
+        min(width, readableContentWidth)
+    }
+
+    /// The width of each column, and the leading inset that centres both, for an expanded layout.
+    static func columnFrames(forContentWidth width: CGFloat) -> (columnWidth: CGFloat, leadingInset: CGFloat) {
+        let total = min(width, maximumColumnsWidth)
+        return ((total - columnGutter) / 2, (width - total) / 2)
+    }
+}
+
+// MARK: - Two columns
+
+/// A primary and a secondary group. Compact: the secondary group follows the primary one in a single column exactly as
+/// `VStack(alignment: .leading, spacing: spacing) { primary; secondary }` would. Expanded: side by side, top-aligned,
+/// primary on the leading side.
+struct AdaptiveColumns<Primary: View, Secondary: View>: View {
+    var spacing: CGFloat
+    @ViewBuilder var primary: Primary
+    @ViewBuilder var secondary: Secondary
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(spacing: CGFloat, @ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) {
+        self.spacing = spacing
+        self.primary = primary()
+        self.secondary = secondary()
+    }
+
+    var body: some View {
+        AdaptiveColumnsLayout(spacing: spacing, dynamicTypeSize: dynamicTypeSize) {
+            VStack(alignment: .leading, spacing: spacing) { primary }
+            VStack(alignment: .leading, spacing: spacing) { secondary }
+        }
+    }
+}
+
+/// The layout behind `AdaptiveColumns`. Chooses compact or expanded from the width it is proposed, so the choice is
+/// always the one for the space actually available.
+///
+/// Compact reproduces `VStack(alignment: .leading, spacing:)` for its two groups: each is proposed the full width,
+/// stacked with exactly `spacing` between them, leading-aligned, and the stack is as wide as its widest group. It is
+/// meant for vertically scrolling content (every call site is inside a vertical ScrollView), so each group is given its
+/// ideal height. AdaptiveLayoutTests compares its frames with a real VStack at every compact width.
+struct AdaptiveColumnsLayout: Layout {
+    var spacing: CGFloat
+    var dynamicTypeSize: DynamicTypeSize
+
+    func layoutClass(for proposal: ProposedViewSize) -> AdaptiveLayoutClass {
+        AdaptiveLayoutPolicy.layoutClass(forContentWidth: proposal.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if layoutClass(for: proposal) == .expanded, let width = proposal.width, subviews.count == 2 {
+            let column = AdaptiveLayoutPolicy.columnFrames(forContentWidth: width).columnWidth
+            let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+            return CGSize(width: width, height: height)
+        }
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        let height = sizes.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(sizes.count - 1, 0))
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if layoutClass(for: proposal) == .expanded, proposal.width != nil, subviews.count == 2 {
+            let frames = AdaptiveLayoutPolicy.columnFrames(forContentWidth: bounds.width)
+            let columnProposal = ProposedViewSize(width: frames.columnWidth, height: nil)
+            var x = bounds.minX + frames.leadingInset
+            for subview in subviews {
+                subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: columnProposal)
+                x += frames.columnWidth + AdaptiveLayoutPolicy.columnGutter
+            }
+            return
+        }
+        let childProposal = ProposedViewSize(width: proposal.width, height: nil)
+        var y = bounds.minY
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: childProposal)
+            y += subview.sizeThatFits(childProposal).height + spacing
+        }
+    }
+}
+
+// MARK: - Readable width
+
+/// Limits single-column content to `AdaptiveLayoutPolicy.readableContentWidth`, centred. While the space is not wider
+/// than that (every iPhone today), the content is proposed and placed exactly as without this container.
+struct ReadableWidthLayout: Layout {
+    var maximumWidth: CGFloat = AdaptiveLayoutPolicy.readableContentWidth
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        guard let width = proposal.width, width > maximumWidth else { return content.sizeThatFits(proposal) }
+        let size = content.sizeThatFits(ProposedViewSize(width: maximumWidth, height: proposal.height))
+        return CGSize(width: width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        guard let width = proposal.width, width > maximumWidth else {
+            content.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+            return
+        }
+        content.place(at: CGPoint(x: bounds.midX - maximumWidth / 2, y: bounds.minY), anchor: .topLeading,
+                      proposal: ProposedViewSize(width: maximumWidth, height: proposal.height))
+    }
+}
+
+extension View {
+    /// Keeps this single-column content at a readable width on wide windows; unchanged on compact widths.
+    func adaptiveReadableWidth() -> some View {
+        ReadableWidthLayout { self }
+    }
+}
