@@ -174,7 +174,24 @@ private enum InternalLayoutLog {
 final class InternalLayoutBoard {
     static let shared = InternalLayoutBoard()
     var screens: [String: InternalScreenSample] = [:]
-    var lastScreen: String?
+    /// Labelled screens that are currently on screen, oldest first. The newest is the one the badge attributes the
+    /// summary to, so dismissing a sheet or cover hands attribution back to the screen underneath it.
+    private(set) var onScreen: [String] = []
+    var lastScreen: String? { onScreen.last }
+
+    func appeared(_ screen: String) {
+        onScreen.removeAll { $0 == screen }
+        onScreen.append(screen)
+    }
+
+    func disappeared(_ screen: String) {
+        onScreen.removeAll { $0 == screen }
+        // A presented screen (sheet / full-window cover) is gone: drop its record so the expanded list never shows a
+        // screen that is no longer there. Tab screens keep their last measurement.
+        if let presentation = screens[screen]?.presentation, presentation != "primary-window" {
+            screens[screen] = nil
+        }
+    }
 }
 
 @MainActor
@@ -228,6 +245,8 @@ private struct InternalLayoutScreenModifier: ViewModifier {
                 geometry = $0
                 refresh()
             }
+            .onAppear { InternalLayoutBoard.shared.appeared(screen); refresh() }
+            .onDisappear { InternalLayoutBoard.shared.disappeared(screen) }
             .task(id: screen) {
                 // Container widths are reported from layout passes; poll lightly so they reach the log.
                 while Task.isCancelled == false {
@@ -238,7 +257,8 @@ private struct InternalLayoutScreenModifier: ViewModifier {
     }
 
     private func refresh() {
-        guard let geometry else { return }
+        // Only a screen that is on screen reports; a view being torn down must not re-register itself.
+        guard let geometry, InternalLayoutBoard.shared.onScreen.contains(screen) else { return }
         let window = InternalWindowReader.window?.bounds.size ?? .zero
         let containers = InternalLayoutRecorder.shared.values(for: screen)
         let sample = InternalScreenSample(
@@ -255,7 +275,6 @@ private struct InternalLayoutScreenModifier: ViewModifier {
         let board = InternalLayoutBoard.shared
         guard board.screens[screen] != sample else { return }
         board.screens[screen] = sample
-        board.lastScreen = screen
         InternalLayoutLog.write(sample)
     }
 }

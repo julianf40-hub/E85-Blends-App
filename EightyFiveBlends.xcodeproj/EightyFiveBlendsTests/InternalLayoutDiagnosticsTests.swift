@@ -60,5 +60,48 @@ struct InternalLayoutDiagnosticsTests {
         #expect(json.contains("\"screen\":\"calculator\""))
         #expect(json.contains("\"presentation\":\"primary-window\""))
     }
+
+    @Test("Dismissing a presented screen hands the badge back to the screen underneath it")
+    func attributionAfterDismissal() {
+        let board = InternalLayoutBoard.shared
+        for key in ["base-test", "pump-test"] { board.disappeared(key) }
+        board.appeared("base-test")
+        board.appeared("pump-test")
+        #expect(board.lastScreen == "pump-test")
+        board.disappeared("pump-test")
+        #expect(board.lastScreen == "base-test")
+        board.disappeared("base-test")
+    }
+
+    @Test("A labelled presented screen registers while shown and is dropped when removed (modifier wiring)")
+    func hostedSheetAttribution() {
+        final class Model: @unchecked Sendable { var show: (Bool) -> Void = { _ in } }
+        struct Host: View {
+            let model: Model
+            @State private var shown = true
+            var body: some View {
+                // The presented screen is modelled as a conditional overlay so removal is deterministic in a test
+                // window (UIKit sheet dismissal does not complete there); the modifier's onAppear/onDisappear is
+                // what a real sheet or cover drives.
+                Color.clear
+                    .layoutDiagnosticsScreen("base-hosted")
+                    .overlay { if shown { Color.clear.layoutDiagnosticsScreen("pump-hosted", sheet: true) } }
+                    .onAppear { model.show = { shown = $0 } }
+            }
+        }
+        let board = InternalLayoutBoard.shared
+        let model = Model()
+        let harness = AdaptiveHarness(Host(model: model), size: CGSize(width: 951, height: 669))
+        for _ in 0..<30 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        harness.settle()
+        #expect(board.onScreen.contains("pump-hosted"))
+        #expect(board.lastScreen == "pump-hosted")
+        model.show(false)
+        for _ in 0..<40 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        harness.settle()
+        #expect(board.onScreen.contains("pump-hosted") == false)
+        #expect(board.screens["pump-hosted"] == nil)
+        #expect(board.lastScreen == "base-hosted")
+    }
 }
 #endif
