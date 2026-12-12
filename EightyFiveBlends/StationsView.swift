@@ -84,6 +84,8 @@ struct StationsView: View {
     // full sheet never sets this; it keeps using the existing dismiss-then-alert(infoMessage)
     // path unchanged.
     @State private var remoteReportFailureMessage: String?
+    /// 85Blends 2.4.2 (SEC-2) — shown in the Report sheet after "Save on This Device" during a reporting restriction.
+    @State private var localSaveNotice: String?
     @State private var isSubmittingCommunityPrice = false
     @State private var ethanolInput = ""
     @State private var ethanolValidationMessage: String?
@@ -1167,6 +1169,8 @@ struct StationsView: View {
                 saveAndReportAction: { savePriceUpdate(for: context, reportToCommunity: true) },
                 cancelAction: { handlePriceUpdateCancel(for: context) },
                 remoteReportFailureMessage: $remoteReportFailureMessage,
+                localSaveNotice: $localSaveNotice,
+                saveLocallyAction: { saveLocallyDuringRestriction(for: context) },
                 ethanolInput: $ethanolInput,
                 ethanolValidationMessage: $ethanolValidationMessage,
                 isSubmittingCommunityEthanol: isSubmittingCommunityEthanol,
@@ -3444,6 +3448,7 @@ struct StationsView: View {
         priceNoteInput = station.notes
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
+        localSaveNotice = nil
         ethanolInput = ""
         ethanolValidationMessage = nil
         pendingOutOfRangeEthanolPercentage = nil
@@ -3456,6 +3461,7 @@ struct StationsView: View {
         priceInput = ""
         priceNoteInput = ""
         remoteReportFailureMessage = nil
+        localSaveNotice = nil
         priceValidationMessage = nil
         ethanolInput = ""
         ethanolValidationMessage = nil
@@ -3477,6 +3483,7 @@ struct StationsView: View {
         priceNoteInput = ""
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
+        localSaveNotice = nil
         ethanolInput = ""
         ethanolValidationMessage = nil
         pendingOutOfRangeEthanolPercentage = nil
@@ -3500,6 +3507,7 @@ struct StationsView: View {
         priceNoteInput = ""
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
+        localSaveNotice = nil
         ethanolInput = ""
         ethanolValidationMessage = nil
         pendingOutOfRangeEthanolPercentage = nil
@@ -3542,7 +3550,15 @@ struct StationsView: View {
         communityReportCelebration.dismiss()
     }
 
-    private func savePriceUpdate(for context: StationPriceUpdateContext, reportToCommunity: Bool) {
+    /// 85Blends 2.4.2 (SEC-2) — while community reporting is paused, the price can still be saved on this device. It is
+    /// saved exactly as before (local station price), is NOT reported, is NEVER queued or sent later, and the sheet stays
+    /// open with the entered price so it can be reported by hand once reporting is available again.
+    private func saveLocallyDuringRestriction(for context: StationPriceUpdateContext) {
+        guard isSubmittingCommunityPrice == false else { return }
+        savePriceUpdate(for: context, reportToCommunity: false, keepSheetOpen: true)
+    }
+
+    private func savePriceUpdate(for context: StationPriceUpdateContext, reportToCommunity: Bool, keepSheetOpen: Bool = false) {
         if reportToCommunity, CommunityReportRestriction.shared.isRestricted() { return }
         if reportToCommunity, isSubmittingCommunityPrice {
             return
@@ -3552,6 +3568,7 @@ struct StationsView: View {
         // previous attempt on this same sheet before a new one starts (compact mode only ever
         // sets this; harmless no-op otherwise).
         remoteReportFailureMessage = nil
+        localSaveNotice = nil
 
         // CommunityPriceValidation.parseValidPrice matches production Supabase's own bound on
         // `e85_price_reports.price` exactly (see that file's header) — rejecting here, before
@@ -3587,6 +3604,10 @@ struct StationsView: View {
         guard reportToCommunity, context.canReportToCommunity else {
             if reportToCommunity {
                 infoMessage = "Price saved locally. This station doesn't have enough location information to report to the community yet."
+            }
+            if keepSheetOpen {
+                localSaveNotice = CommunityReportFailureMessage.localOnlySaved
+                return
             }
             dismissPriceUpdateSheet()
             return
@@ -5202,6 +5223,8 @@ private struct StationPriceUpdateSheet: View {
     /// (see StationsView.savePriceUpdate's `keepsSheetOpenForRetry`) and offer an immediate
     /// retry instead of silently dismissing. `.full` mode never sets this binding's source.
     @Binding var remoteReportFailureMessage: String?
+    @Binding var localSaveNotice: String?
+    let saveLocallyAction: () -> Void
     @Binding var ethanolInput: String
     @Binding var ethanolValidationMessage: String?
     let isSubmittingCommunityEthanol: Bool
@@ -5218,6 +5241,35 @@ private struct StationPriceUpdateSheet: View {
                 .foregroundStyle(AppTheme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("community-report-paused-caption")
+
+        }
+    }
+
+    /// Local saving stays available during a restriction. It is not a report and is never sent later.
+    @ViewBuilder
+    private var localSaveControls: some View {
+        if reportingPaused {
+            // Local saving stays available. It is not a report and is never sent later.
+            Button(action: saveLocallyAction) {
+                Text("Save on This Device Only")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.Colors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(AppTheme.Colors.border, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(isSubmittingCommunityPrice)
+        }
+        if let localSaveNotice {
+            Text(localSaveNotice)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppTheme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("local-save-notice")
         }
     }
     let canReportEthanol: Bool
@@ -5378,6 +5430,7 @@ private struct StationPriceUpdateSheet: View {
                             .buttonStyle(.plain)
                             .disabled(isSubmittingCommunityPrice || isSubmittingCommunityEthanol || reportingPaused)
                             pausedCaption
+                            localSaveControls
 
                             // 85Blends 2.4.2 — a failed community report keeps the sheet open with
                             // the entered price, so tapping Report E85 Price again retries it.
@@ -5504,6 +5557,7 @@ private struct StationPriceUpdateSheet: View {
             .buttonStyle(.plain)
             .disabled(isSubmittingCommunityPrice || reportingPaused)
             pausedCaption
+            localSaveControls
 
             if let remoteReportFailureMessage {
                 Text(remoteReportFailureMessage)

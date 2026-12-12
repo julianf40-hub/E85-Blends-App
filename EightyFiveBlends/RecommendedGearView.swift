@@ -1202,6 +1202,9 @@ private struct FeaturedSponsorCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
 
+                // Before any partner link (wheels, configurator, collection).
+                RVPDisclosureLine()
+
                 Group {
                     if usesRing, let contentWidth {
                         FeaturedWheelRing(
@@ -1227,6 +1230,8 @@ private struct FeaturedSponsorCard: View {
                 )
 
                 FeaturedClaimPill(text: footnote)
+
+                RVPDisclosureLine(text: RVPDisclosure.full)
 
                 Button(action: openCollection) {
                     FeaturedCallToAction(title: brand.ctaTitle)

@@ -633,4 +633,11 @@ struct FeaturedGearTests {
         #expect(FeaturedGalleryLayout.rows([1, 2], columns: 5) == [[1, 2]])
         #expect(FeaturedGalleryLayout.padding(forRowOf: 5, columns: 3) == 0)
     }
+
+    @Test("RVP disclosure copy is the approved wording and never says Sponsor")
+    func rvpDisclosureCopy() {
+        #expect(RVPDisclosure.short == "Owned by the developer's cousin · Unpaid partnership")
+        #expect(RVPDisclosure.full == "RVP Supply is owned by the 85Blends developer's cousin. The developer has an informal strategic partnership with RVP Supply, but no ownership stake, and receives no payment for this placement.")
+        for text in [RVPDisclosure.short, RVPDisclosure.full] { #expect(text.lowercased().contains("sponsor") == false) }
+    }
 }

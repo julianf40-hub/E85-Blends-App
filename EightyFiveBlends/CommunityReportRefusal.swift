@@ -96,6 +96,9 @@ enum CommunityReportFailureMessage {
         }
     }
 
+    /// Shown after a price is saved during a restriction: it is local only, not a community report, and not queued.
+    static let localOnlySaved = "Saved on this device only. It has not been reported to the community, and it won't be sent automatically."
+
     /// The caption shown beside a disabled Report button while a verified restriction with a known end is active.
     static func pausedCaption(until: Date) -> String {
         "Community reporting is paused. You can report again after \(until.formatted(date: .omitted, time: .shortened))."

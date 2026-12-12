@@ -813,7 +813,7 @@ private struct FuelLogCommunityReportSheet: View {
                             .foregroundStyle(Color(red: 0.98, green: 0.54, blue: 0.54))
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let until = restriction.until, reportingPaused {
-                        Text(CommunityReportFailureMessage.pausedCaption(until: until))
+                        Text(CommunityReportFailureMessage.pausedCaption(until: until) + " Your fill-up is already saved on this device.")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(AppTheme.Colors.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -51,7 +51,11 @@ struct MoreView: View {
 
                     // Shown only while the catalog places the sponsor on More.
                     if let sponsor = gearStore.content.moreSponsor {
-                        sponsorCard(sponsor)
+                        // The relationship disclosure sits right under the banner (outside its link), visible before the link is used.
+                        VStack(alignment: .leading, spacing: 6) {
+                            sponsorCard(sponsor)
+                            RVPDisclosureLine()
+                        }
                     }
 
                     // Featured-brand cards (eFlexFuel in the bundled catalog), directly under the

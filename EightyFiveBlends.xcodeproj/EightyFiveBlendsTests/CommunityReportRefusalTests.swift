@@ -202,6 +202,13 @@ struct CommunityReportMessageTests {
         #expect(generic.contains("saved locally") && generic.contains("try again"))
     }
 
+    @Test("A price saved during a restriction says it is local only, not reported, and not sent later")
+    func localOnlyWording() {
+        let text = CommunityReportFailureMessage.localOnlySaved
+        #expect(text.contains("on this device only") && text.contains("not been reported") && text.contains("won't be sent automatically"))
+        #expect(text.lowercased().contains("thank") == false && text.lowercased().contains("live") == false && text.lowercased().contains("published") == false)
+    }
+
     @Test("Ordinary failures keep their existing Stations wording")
     func ordinaryUnchanged() {
         let e = CommunityPriceServiceError.requestFailed(statusCode: 400, message: "")

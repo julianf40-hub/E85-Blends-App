@@ -45,6 +45,11 @@ struct AboutView: View {
                     message: versionText
                 )
 
+                InfoCard(
+                    title: "RVP Supply",
+                    message: RVPDisclosure.full
+                )
+
                 // Reads ReleaseNotes.currentHighlights/currentHighlightsTitle rather than a
                 // hardcoded array — the exact same source WhatsNewView's popup shows, so the
                 // two can never drift into independently maintained copies, and the version in

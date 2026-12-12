@@ -138,5 +138,8 @@ struct Phase3CScreenRenderTests {
         }
         try render("recommended-gear-ax2", RecommendedGearView().environment(\.dynamicTypeSize, .accessibility2),
                    container: container, geometries: [Self.phone])
+        try render("more-ax2", MoreView().environment(\.dynamicTypeSize, .accessibility2), container: container, geometries: [Self.phone])
+        try render("recommended-gear-ax5", RecommendedGearView().environment(\.dynamicTypeSize, .accessibility5), container: container, geometries: [Self.phone])
+        try render("about", NavigationStack { AboutView() }, container: container, geometries: [Self.phone, Self.unfoldedGear])
     }
 }

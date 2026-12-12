@@ -17,6 +17,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Combine
 #if canImport(UIKit)
 import UIKit
@@ -1147,5 +1148,30 @@ final class GearCatalogStore: ObservableObject {
         source = .published
         generation += 1
         reevaluate()
+    }
+}
+
+
+/// 85Blends 2.4.2 — the approved RVP Supply relationship disclosure. Fixed app copy (never from the remote catalog).
+/// `short` sits directly under the partner banner and under the RVP gear card header, before any partner link; `full` is
+/// in Recommended Gear and About. Droid uses the same two strings.
+enum RVPDisclosure {
+    static let short = "Owned by the developer's cousin · Unpaid partnership"
+    static let full = "RVP Supply is owned by the 85Blends developer's cousin. The developer has an informal strategic partnership with RVP Supply, but no ownership stake, and receives no payment for this placement."
+}
+
+/// The one-line disclosure caption: secondary colour, wraps at large text, its own VoiceOver element.
+struct RVPDisclosureLine: View {
+    var text: String = RVPDisclosure.short
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(AppTheme.Colors.textSecondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .accessibilityIdentifier("rvp-disclosure")
     }
 }
