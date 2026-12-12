@@ -33,6 +33,11 @@ nonisolated struct NearbyE85Entry: TimelineEntry {
     // showing saved", "Widget location off", …) — see NearbyE85RefreshFeedback.notice. An
     // annotation only: cached stations stay visible underneath it.
     var refreshNotice: String? = nil
+    // 85Blends 2.4.2 — true only for the synthetic entries behind the Free-user preview images (see
+    // EightyFiveBlendsTests/NearbyE85WidgetPreviewImageTests). It hides the two live "Location/Stations … ago" counters,
+    // which tick on a Home Screen but read as debug text in a still image. Defaults to false, so no real entry
+    // (NearbyE85Provider never sets it) renders any differently.
+    var isDemonstration: Bool = false
 }
 
 /// 85Blends 2.4.0 widget polish — named, testable layout constants for the manual refresh
@@ -45,6 +50,8 @@ enum NearbyE85WidgetLayout {
     static let smallMediumRefreshInset: CGFloat = 10
     /// Large's zoom/refresh control stack previously sat only 8pt from the map's trailing edge.
     static let largeControlsTrailingInset: CGFloat = 14
+    /// The margins a Home Screen widget gets by default; used only by the preview-image fixtures (see NearbyE85Entry.isDemonstration).
+    static let systemDefaultMargins = EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
 }
 
 /// The single default tap destination for a whole widget — used as-is for small (one action,
@@ -207,7 +214,12 @@ struct NearbyE85WidgetView: View {
     // canvas; this is the system's own default inset, applied back manually wherever text
     // shouldn't sit flush against the widget's edge. Medium/large's map areas deliberately never
     // apply this — the map is meant to run edge-to-edge.
-    @Environment(\.widgetContentMargins) private var widgetMargins
+    @Environment(\.widgetContentMargins) private var systemWidgetMargins
+    // 85Blends 2.4.2 — a bare render outside a widget host (the preview-image fixtures) has zero margins, so a demonstration
+    // entry applies the system's usual 16pt instead. Every real entry still reads the environment, as before.
+    private var widgetMargins: EdgeInsets {
+        entry.isDemonstration ? NearbyE85WidgetLayout.systemDefaultMargins : systemWidgetMargins
+    }
     // 85Blends 2.4.1 Phase 2F — read once here, passed down to nearbyE85IconButton so its
     // tinted-mode outline treatment only applies under genuine accented rendering.
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -812,14 +824,20 @@ struct NearbyE85WidgetView: View {
     /// 85Blends 2.4.1 — "Location 5 min" / "Stations 2 min": the accepted fix's own age and the
     /// station search's own age, on separate lines so neither is ever read as the other.
     @ViewBuilder private func ageLines(_ snapshot: NearbyE85Snapshot) -> some View {
-        if let locationAt = snapshot.locationAt {
-            HStack(spacing: 3) { Text("Location"); Text(locationAt, style: .relative) }
+        if entry.isDemonstration == false {
+            if let locationAt = snapshot.locationAt {
+                HStack(spacing: 3) { Text("Location"); Text(locationAt, style: .relative) }
+            }
+            HStack(spacing: 3) { Text("Stations"); Text(snapshot.updatedAt, style: .relative) }
         }
-        HStack(spacing: 3) { Text("Stations"); Text(snapshot.updatedAt, style: .relative) }
     }
 
     /// Compact single-capsule form of `ageLines` for the map (Medium/Large).
-    private func ageBadge(_ snapshot: NearbyE85Snapshot) -> some View {
+    @ViewBuilder private func ageBadge(_ snapshot: NearbyE85Snapshot) -> some View {
+        if entry.isDemonstration { EmptyView() } else { ageBadgeContent(snapshot) }
+    }
+
+    private func ageBadgeContent(_ snapshot: NearbyE85Snapshot) -> some View {
         HStack(spacing: 3) {
             if let locationAt = snapshot.locationAt {
                 Text("Location"); Text(locationAt, style: .relative); Text("·")
