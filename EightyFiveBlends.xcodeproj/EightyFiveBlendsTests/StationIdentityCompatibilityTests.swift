@@ -208,7 +208,11 @@ struct StationIdentityCompatibilityTests {
 
     @Test("PGRST202 is recognised by its code too")
     func missingFunctionByCode() {
-        #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 404, postgrestCode: nil))
+        #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 404, postgrestCode: "PGRST202"))
+        // A bare 404 or another code is not a confirmed missing function.
+        #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 404, postgrestCode: nil) == false)
+        #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 404, postgrestCode: "42883") == false)
+        #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 403, postgrestCode: "PGRST202") == false)
         #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 400, postgrestCode: "PGRST202"))
         #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 500, postgrestCode: nil) == false)
         #expect(CommunityIdentityRequest.isMissingFunction(statusCode: 401, postgrestCode: "42501") == false)

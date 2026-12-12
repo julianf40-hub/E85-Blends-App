@@ -74,7 +74,11 @@ final class CommunityReportFixtureURLProtocol: URLProtocol {
         }
 
         let table = path.hasSuffix("e85_ethanol_reports") ? "ethanol" : path.hasSuffix("e85_price_reports") ? "price" : nil
-        guard let table else { return (404, json([])) }
+        // An unknown path, including `rpc/*`, answers like PostgREST for a function missing from the schema cache, so
+        // the 2.4.2 identity functions take their documented fallback (a bare 404 is no longer enough to count).
+        guard let table else {
+            return (404, json(["code": "PGRST202", "message": "Fixture: function not found", "details": NSNull(), "hint": NSNull()]))
+        }
 
         if request.httpMethod == "POST" {
             if failedOnce.contains(table) == false {

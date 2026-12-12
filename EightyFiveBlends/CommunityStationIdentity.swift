@@ -113,9 +113,11 @@ enum CommunityIdentityRequest {
         }
     }
 
-    /// PostgREST's answer for a function that is not in the schema cache: the backend predates the identity migration.
+    /// PostgREST's answer for a function that is not in the schema cache (`PGRST202`): the backend predates the identity
+    /// migration. Only that code counts. A bare 404 (a proxy, captive portal or wrong host), 401/403 (authorization) and
+    /// 5xx are not evidence the function is missing, so they never switch the app to the legacy path.
     static func isMissingFunction(statusCode: Int, postgrestCode: String?) -> Bool {
-        statusCode == 404 || postgrestCode == "PGRST202"
+        postgrestCode == "PGRST202" && (statusCode == 404 || statusCode == 400)
     }
 }
 
