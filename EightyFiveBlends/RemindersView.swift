@@ -164,6 +164,8 @@ struct RemindersView: View {
                         completedSection
                     }
                 }
+                // 85Blends 2.4.2 — adaptive layout: a readable width on wide windows; unchanged on every compact width.
+                .adaptiveReadableWidth()
                 .padding(16)
             }
             .background(AppTheme.Colors.charcoal)

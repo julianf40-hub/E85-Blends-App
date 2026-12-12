@@ -180,6 +180,8 @@ struct FuelLogView: View {
                 }
                 entriesSection
             }
+            // 85Blends 2.4.2 — adaptive layout: a readable width on wide windows; unchanged on every compact width.
+            .adaptiveReadableWidth()
             .padding(.horizontal, 16)
             .padding(.top, 16)
             // Extra bottom clearance beyond the tab bar's own safe-area reservation, so the
