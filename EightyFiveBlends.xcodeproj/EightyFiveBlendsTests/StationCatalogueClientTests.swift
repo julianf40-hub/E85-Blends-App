@@ -216,6 +216,11 @@ struct StationCatalogueClientTests {
             ("partial: returned_count above payload", Self.payload(for: body, stations: two, complete: false, total: 9, returnedCount: 3)),
             ("partial: returned_count below payload", Self.payload(for: body, stations: two, complete: false, total: 9, returnedCount: 1)),
             ("partial: total below returned", Self.payload(for: body, stations: two, complete: false, total: 1)),
+            // 2.4.2 contract: fuel_stations.count == returned_count - dropped, 0 <= dropped <= returned_count.
+            ("partial: dropped above returned_count", Self.payload(for: body, stations: [], complete: false, total: 5, returnedCount: 1, dropped: 2)),
+            ("partial: more stations than returned_count - dropped", Self.payload(for: body, stations: two, complete: false, total: 5, returnedCount: 3, dropped: 2)),
+            ("partial: fewer stations than returned_count - dropped", Self.payload(for: body, stations: two, complete: false, total: 5, returnedCount: 5, dropped: 2)),
+            ("partial: dropped claimed but returned_count equals the payload (pre-drop count missing)", Self.payload(for: body, stations: two, complete: false, total: 5, dropped: 1)),
         ]
         for (label, data) in cases {
             #expect(throws: NLRServiceError.invalidResponse, "\(label)") {
@@ -224,15 +229,79 @@ struct StationCatalogueClientTests {
         }
         // Partial: only valid canonical candidates survive (no 0/0, no missing id); still explicitly incomplete.
         let mixed = [Self.station(6, 0, 0), noID, Self.station(7, 33.45, -112.07)]
-        let partial = try NLRStationService.decode(Self.payload(for: body, stations: mixed, complete: false, total: 9, dropped: 2), cell: cell,
+        let partial = try NLRStationService.decode(Self.payload(for: body, stations: mixed, complete: false, total: 9, returnedCount: 5, dropped: 2), cell: cell,
                                                    bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
         #expect(!partial.coverageComplete && partial.candidateCount == 3)
         #expect(partial.stations.map(\.nlrID) == [7], "only the id-bearing, validly located station is a candidate")
         // Partial metadata may be truthful with total > returned_count, dropped > 0 or an unknown total.
         let unknownTotal = try NLRStationService.decode(
-            Self.payload(for: body, stations: two, complete: false, total: nil, dropped: 1).replacingTotalWithNull(), cell: cell,
+            Self.payload(for: body, stations: two, complete: false, total: nil, returnedCount: 3, dropped: 1).replacingTotalWithNull(), cell: cell,
             bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
         #expect(!unknownTotal.coverageComplete && unknownTotal.stations.count == 2)
+    }
+
+    // MARK: Partial pages with dropped records (2.4.2)
+
+    /// The backend counts `returned_count` BEFORE dropping malformed records (catalogue_v2.ts `normalize`; the verified
+    /// overlay re-derives it as `fuel_stations.length + dropped`), so a partial page legitimately has fewer stations
+    /// than `returned_count`. 2.4.1 rejected every such page, blanking valid stations.
+    @Test func partialPageWithDroppedRecordsIsAcceptedAndStaysIncomplete() throws {
+        let cell = StationCatalogueCells.Cell(latCell: 2468, lonCell: 1358)
+        let body = Data(#"{"lat_cell":2468,"lon_cell":1358,"radius_miles":25}"#.utf8)
+        let two = [Self.station(1, 33.45, -112.07), Self.station(2, 33.46, -112.07)]
+        // Provider returned 4 records, 2 were malformed and dropped: returned_count 4, dropped 2, 2 stations sent.
+        let result = try NLRStationService.decode(
+            Self.payload(for: body, stations: two, complete: false, total: 4, returnedCount: 4, dropped: 2),
+            cell: cell, bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
+        #expect(result.stations.map(\.nlrID) == [1, 2])
+        #expect(result.coverageComplete == false, "a page that dropped records is never complete")
+        #expect(result.droppedRecordCount == 2)
+        #expect(result.candidateCount == 2)
+
+        // A normal complete page reports no dropped records.
+        let complete = try NLRStationService.decode(
+            Self.payload(for: body, stations: two, complete: true),
+            cell: cell, bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
+        #expect(complete.coverageComplete && complete.droppedRecordCount == 0)
+
+        // Boundary: every returned record dropped (dropped == returned_count) is valid, empty and incomplete.
+        let allDropped = try NLRStationService.decode(
+            Self.payload(for: body, stations: [], complete: false, total: 2, returnedCount: 2, dropped: 2),
+            cell: cell, bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
+        #expect(allDropped.stations.isEmpty && allDropped.coverageComplete == false && allDropped.droppedRecordCount == 2)
+
+        // Unknown total (verified-overlay overflow sets total to null) stays acceptable when counts are consistent.
+        let unknownTotal = try NLRStationService.decode(
+            Self.payload(for: body, stations: two, complete: false, total: nil, returnedCount: 3, dropped: 1).replacingTotalWithNull(),
+            cell: cell, bucket: 25, latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
+        #expect(unknownTotal.stations.count == 2 && unknownTotal.coverageComplete == false)
+    }
+
+    /// Fixture copied by value from the Android backend's Deno test "duplicate NLR ids ... are dropped, so the answer is
+    /// never complete" (supabase/functions/station-catalogue-v1/catalogue_v2_test.ts): upstream sent two records with the
+    /// same id, so the server answers returned_count 2, dropped 1, one station, complete false, coverage "partial".
+    @Test func androidBackendDuplicateIdFixtureDecodesAsPartial() throws {
+        let cell = StationCatalogueCells.Cell(latCell: 2468, lonCell: 1358)
+        let body = Data(#"{"lat_cell":2468,"lon_cell":1358,"radius_miles":25}"#.utf8)
+        let data = Self.payload(for: body, stations: [Self.station(1, 33.45, -112.07)], complete: false, total: 2,
+                                returnedCount: 2, dropped: 1)
+        let result = try NLRStationService.decode(data, cell: cell, bucket: 25, latitude: 33.4484, longitude: -112.074,
+                                                  radiusMiles: 25, limit: 20)
+        #expect(result.stations.count == 1 && result.coverageComplete == false && result.droppedRecordCount == 1)
+    }
+
+    /// End to end through the service: a 200 partial page with dropped records yields stations, not an error.
+    @Test func serviceReturnsStationsFromAPartialPageWithDroppedRecords() async throws {
+        let service = stubbedService { _, body in
+            let one = [Self.station(9, 33.45, -112.07)]
+            return (200, Self.payload(for: body, stations: one, complete: false, total: 3, returnedCount: 3, dropped: 2))
+        }
+        let result = try await service.search(latitude: 33.4484, longitude: -112.074, radiusMiles: 25, limit: 20)
+        #expect(result.stations.map(\.nlrID) == [9])
+        #expect(result.coverageComplete == false && result.droppedRecordCount == 2)
+        // The list API (widget / planner back-compat) returns the valid stations rather than throwing.
+        let list = try await service.fetchNearbyE85Stations(latitude: 33.4484, longitude: -112.074, radius: 25, limit: 20)
+        #expect(list.map(\.nlrID) == [9])
     }
 
     @Test func staleWarningIsDecodedStrictlyAndKeepsStationsAndSourceTime() throws {

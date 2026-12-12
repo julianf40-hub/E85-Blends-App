@@ -257,6 +257,9 @@ nonisolated struct StationCatalogueSearchResult: Equatable {
     /// 85Blends 2.4.2 — how many valid stations were inside the radius BEFORE `limit` was applied, so callers can
     /// tell a capped list ("nearest N") from a complete one. nil when not computed (e.g. hand-built test values).
     var inRadiusCount: Int? = nil
+    /// 85Blends 2.4.2 — records the server dropped as malformed before sending (`dropped` in the v2 body). Non-zero means
+    /// the answer is a valid but incomplete partial result: the stations shown are real, but others may be missing.
+    var droppedRecordCount: Int = 0
 
     /// True when `limit` cut the in-radius list, so `stations` is only the nearest part of it.
     var isCappedByLimit: Bool { (inRadiusCount ?? stations.count) > stations.count }
@@ -365,10 +368,14 @@ struct NLRStationService {
               let sourceFetchedAt = iso.date(from: decoded.sourceFetchedAt), let servedAt = iso.date(from: decoded.servedAt)
         else { throw NLRServiceError.invalidResponse }
         guard decoded.coverage == "complete" || decoded.coverage == "partial" else { throw NLRServiceError.invalidResponse }
-        // Metadata must be truthful for EVERY answer, partial included: nonnegative counts, returned_count equal to
-        // the payload actually sent, and a known total never smaller than what was returned.
-        guard decoded.returnedCount >= 0, decoded.dropped >= 0, (decoded.total ?? 0) >= 0,
-              decoded.returnedCount == decoded.fuelStations.count,
+        // Metadata must be truthful for EVERY answer, partial included. The server (catalogue_v2.ts `normalize`, and
+        // verified_stations.ts after the operator overlay) sets `returned_count` to the provider's list length BEFORE it
+        // drops malformed records, so `fuel_stations.count == returned_count - dropped` — not `== returned_count`.
+        // Android's parseCatalogueV2Response enforces the same relation. Also required: nonnegative counts,
+        // `0 <= dropped <= returned_count`, and a known total never smaller than what the provider returned.
+        guard decoded.returnedCount >= 0, decoded.dropped >= 0, decoded.dropped <= decoded.returnedCount,
+              (decoded.total ?? 0) >= 0,
+              decoded.fuelStations.count == decoded.returnedCount - decoded.dropped,
               decoded.total.map({ $0 >= decoded.returnedCount }) ?? true
         else { throw NLRServiceError.invalidResponse }
         // Completeness is never trusted on the flag alone: a "complete" answer must be internally consistent,
@@ -394,7 +401,7 @@ struct NLRStationService {
                                             candidateCount: decoded.fuelStations.count, sourceFetchedAt: sourceFetchedAt,
                                             servedAt: servedAt, cacheState: decoded.cache,
                                             warning: try Self.validatedWarning(decoded.warning, cache: decoded.cache),
-                                            inRadiusCount: sorted.count)
+                                            inRadiusCount: sorted.count, droppedRecordCount: decoded.dropped)
     }
 
     /// Retry ceiling per warning code: the rate-limited budget wait can reach an hour; other stale reasons can't.
