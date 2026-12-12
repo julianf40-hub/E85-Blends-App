@@ -250,6 +250,7 @@ struct ProStationsMapView: View {
     /// first real measurement arrives.
     @State private var selectedCardDetailsHeight: CGFloat = 200
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var isSearchFieldFocused: Bool
 
     /// Resolves the current selection against the CURRENT items list on every access — so a
@@ -569,11 +570,17 @@ struct ProStationsMapView: View {
                 GeometryReader { proxy in
                     VStack {
                         Spacer()
+                        // Phase 3C — on a wide window the card keeps a readable width at the leading edge instead of
+                        // spanning the map; compact widths and accessibility text sizes keep the full-width card.
                         selectedStationCard(selectedItem, availableHeight: proxy.size.height)
+                            .frame(maxWidth: AdaptiveLayoutPolicy.proStationDetailCardWidth(
+                                containerWidth: proxy.size.width, dynamicTypeSize: dynamicTypeSize) ?? .infinity)
                             .background(GeometryReader { cardProxy in
                                 Color.clear.preference(key: ProMapOverlayMetricsKey.self,
-                                                       value: ProMapOverlayMetrics(bottomSurface: cardProxy.size.height + 12))
+                                                       value: ProMapOverlayMetrics(bottomSurface: cardProxy.size.height + 12,
+                                                                                   bottomSurfaceWidth: cardProxy.size.width + 12))
                             })
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
                             .padding(.bottom, 12)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -590,9 +597,12 @@ struct ProStationsMapView: View {
             // The map extends under the bottom safe area, so its frame is taller than this container; the extra
             // height is as hidden as the bottom card. Control buttons sit in a 60pt column on the trailing edge.
             let hiddenBelow = max(0, metrics.mapSize.height - metrics.containerHeight)
-            let next = StationsMapViewport(size: metrics.mapSize, topInset: metrics.top,
-                                           bottomInset: metrics.bottomSurface + hiddenBelow,
-                                           leadingInset: 0, trailingInset: StationsMapViewport.controlColumnWidth)
+            // Phase 3C — a narrow card at the leading edge is kept clear as a leading strip when that leaves more of
+            // the map visible than clearing a full-width band at the bottom (StationsMapViewport.overlay).
+            let next = StationsMapViewport.overlay(size: metrics.mapSize, topInset: metrics.top, hiddenBelow: hiddenBelow,
+                                                   bottomSurface: metrics.bottomSurface,
+                                                   bottomSurfaceWidth: metrics.bottomSurfaceWidth,
+                                                   trailingInset: StationsMapViewport.controlColumnWidth)
             if next != viewport { viewport = next }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: selectedItem?.id)
@@ -1344,6 +1354,8 @@ struct ProMapOverlayMetrics: Equatable {
     var containerHeight: CGFloat = 0
     var top: CGFloat = 0
     var bottomSurface: CGFloat = 0
+    /// Width of the bottom surface including its leading margin; 0 means full width (the Favorites panel, a compact card).
+    var bottomSurfaceWidth: CGFloat = 0
 }
 
 struct ProMapOverlayMetricsKey: PreferenceKey {
@@ -1354,5 +1366,6 @@ struct ProMapOverlayMetricsKey: PreferenceKey {
         value.containerHeight = max(value.containerHeight, next.containerHeight)
         value.top = max(value.top, next.top)
         value.bottomSurface = max(value.bottomSurface, next.bottomSurface)
+        value.bottomSurfaceWidth = max(value.bottomSurfaceWidth, next.bottomSurfaceWidth)
     }
 }

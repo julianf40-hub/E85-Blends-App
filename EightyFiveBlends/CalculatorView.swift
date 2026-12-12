@@ -56,6 +56,11 @@ struct CalculatorView: View {
     @State private var hasLoadedRememberedFuelPreferences = false
     @State private var calculatorFuelLogDraft: FuelLogDraft?
     @State private var isShowingCompareFuelCost = false
+    // Phase 3C — measured sizes for the adaptive arrangement and the At the Pump sheet width (see body).
+    @State private var keyboardFreeScreenHeight: CGFloat?
+    @State private var screenWidth: CGFloat = 0
+    @State private var windowWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(StationLocationManager.self) private var locationManager
     @Environment(AutomaticPumpDetectionService.self) private var pumpDetectionService
     @Environment(RecentLiveStationCache.self) private var recentLiveStationCache
@@ -236,106 +241,35 @@ struct CalculatorView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    headerSection
-                    compareFuelCostCard
-
-                    // 85Blends 2.4.2 — adaptive layout: on a wide window the blend inputs (left) and the calculated
-                    // results (right) sit side by side; on every compact width this is the same single column as before.
-                    // Calculation, validation and logging are untouched: both groups read the same state.
-                    AdaptiveColumns(spacing: 16) {
-                        if showsVehicleHint {
-                            vehicleHintCard
-                        }
-
-                        TargetBlendSelector(
-                            options: ["E20", "E30", "E40", "E50", "E60", "E85"],
-                            selectedBlend: $selectedBlend,
-                            targetFuelEthanol: $targetFuelEthanol
-                        )
-
-                        ExpandableSection(
-                            title: "Blend Guide",
-                            subtitle: "Range vs Performance Potential",
-                            isExpanded: $isGuideExpanded
-                        ) {
-                            BlendGuideSection(
-                                selectedBlend: $selectedBlend,
-                                targetFuelEthanol: $targetFuelEthanol
-                            )
-                        }
-
-                        TankInputSection(
-                            tankSize: $tankSize,
-                            currentLevel: $currentLevel,
-                            currentFuelEthanol: $currentFuelEthanol,
-                            targetFuelEthanol: $targetFuelEthanol
-                        )
-
-                        // "Fuel Assumptions" (renamed from "Show Advanced Settings" — 2.3.0 UI polish
-                        // pass): same controls, same defaults/remembered-value semantics, unchanged.
-                        // The dynamic subtitle reuses ExpandableSection's existing "Title — Subtitle"
-                        // header format (already used by Blend Guide above) rather than adding a new
-                        // summary slot. In Simple Mode this section is visually demoted (.subtle
-                        // emphasis) but never hidden or disabled — same component, same content,
-                        // tapping it opens the exact same controls either way.
-                        ExpandableSection(
-                            title: "Fuel Assumptions",
-                            subtitle: fuelAssumptionsSummary,
-                            isExpanded: $isAdvancedExpanded,
-                            emphasis: appExperienceMode == .simple ? .subtle : .normal
-                        ) {
-                            AdvancedSettingsSection(
-                                e85Ethanol: $e85Ethanol,
-                                e85Octane: $e85Octane,
-                                gasEthanol: $gasEthanol,
-                                gasOctane: $gasOctane
-                            )
-                        }
-                    } secondary: {
-                        if let warningMessage = calculation.warningMessage {
-                            WarningCard(title: "Blend Warning", message: warningMessage)
-                        }
-
-                        if let guidanceMessage = calculation.guidanceMessage {
-                            InfoCard(title: "Pump E85 Only", message: guidanceMessage)
-                        }
-
-                        BlendResultCard(result: calculation)
-
-                        ExpandableSection(
-                            title: "Pump Instructions",
-                            subtitle: nil,
-                            isExpanded: $isInstructionsExpanded
-                        ) {
-                            PumpInstructionsSection(result: calculation)
-                        }
-
-                        PrimaryButton(title: "+ Log This Fill-Up") {
-                            guard hasBlendWarning == false else { return }
-                            calculatorFuelLogDraft = FuelLogStore.prefillDraft(from: calculation, vehicle: activeVehicle)
-                        }
-                        .disabled(hasBlendWarning)
-                        .opacity(hasBlendWarning ? 0.4 : 1)
-                        .animation(.easeInOut(duration: 0.15), value: hasBlendWarning)
-                    }
-
-                    // AdMob Phase 2 — 85Blends Home Native placement. Bottom of the scroll,
-                    // strictly after every functional control (never between inputs, never
-                    // before the blend result) — see NativeAdView.swift's header for the
-                    // non-interruptive design this follows. Free users only: Pro users never
-                    // construct NativeAdView at all, so there's no ad request, ad view, or
-                    // reserved placeholder for them.
-                    if SubscriptionManager.shared.isProUser == false {
-                        NativeAdView(placement: .calculatorHome)
-                    }
+            // 85Blends 2.4.2 Phase 3C — on an expanded window that is tall enough, the inputs (left) and the results
+            // (right) scroll independently, so the result, its warnings and Log This Fill-Up stay in view while inputs
+            // change. Everywhere else (every compact width, accessibility text sizes, short windows) this is the same
+            // single ScrollView as before. Both arrangements show the same input and result groups below; all state is
+            // owned by this view, so switching arrangement on a fold or resize keeps every entered value.
+            // A transparent Group (no GeometryReader) so the compact ScrollView stays this NavigationStack's own
+            // scroll view, exactly as before; the arrangement follows the measured screen size.
+            Group {
+                if AdaptiveLayoutPolicy.usesIndependentColumns(
+                    screenSize: CGSize(width: screenWidth, height: keyboardFreeScreenHeight ?? 0),
+                    dynamicTypeSize: dynamicTypeSize) {
+                    independentColumns(width: screenWidth)
+                } else {
+                    singleScrollLayout
                 }
-                .padding(16)
             }
-            .dismissKeyboardOnTap()
-            .background(AppTheme.Colors.charcoal)
-            .toolbar(.hidden, for: .navigationBar)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+            .background {
+                // The screen's height without the keyboard, so the keyboard never switches the arrangement.
+                Color.clear
+                    .ignoresSafeArea(.keyboard)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { keyboardFreeScreenHeight = $0 }
+            }
+            .background {
+                // The whole window, for the At the Pump sheet's width.
+                Color.clear
+                    .ignoresSafeArea()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+            }
         }
         .background(AppTheme.Colors.charcoal.ignoresSafeArea())
         .keyboardDoneToolbar()
@@ -458,6 +392,9 @@ struct CalculatorView: View {
                     isShowingPumpMode = false
                 }
             )
+            // Phase 3C — a wider sheet on a wide window so the Pump's two columns fit; unchanged elsewhere.
+            .layoutDiagnosticsScreen("at-the-pump", sheet: true)
+            .adaptivePumpSheetSizing(windowWidth: windowWidth, dynamicTypeSize: dynamicTypeSize)
         }
         // CostCalculatorView doesn't self-wrap in a NavigationStack (it's normally pushed from
         // More's own stack), so a NavigationStack + explicit Done button is added here at the
@@ -500,6 +437,150 @@ struct CalculatorView: View {
 
     private func doubleValue(from string: String) -> Double {
         Double(string.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+    }
+
+    private var singleScrollLayout: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerSection
+                compareFuelCostCard
+
+                // 85Blends 2.4.2 — adaptive layout: on a wide window the blend inputs (left) and the calculated
+                // results (right) sit side by side; on every compact width this is the same single column as before.
+                // Calculation, validation and logging are untouched: both groups read the same state.
+                AdaptiveColumns(spacing: 16) {
+                    calculatorInputs
+                } secondary: {
+                    calculatorResults
+                }
+
+                calculatorNativeAd
+            }
+            .padding(16)
+        }
+        .dismissKeyboardOnTap()
+        .background(AppTheme.Colors.charcoal)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func independentColumns(width: CGFloat) -> some View {
+        let inset = AdaptiveLayoutPolicy.columnFrames(forContentWidth: max(width - 32, 0)).leadingInset
+        return HStack(alignment: .top, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    headerSection
+                    compareFuelCostCard
+                    calculatorInputs
+                    calculatorNativeAd
+                }
+                .padding(16)
+            }
+            .frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    calculatorResults
+                }
+                .padding(16)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Results")
+        }
+        .padding(.horizontal, inset)
+        .dismissKeyboardOnTap()
+        .background(AppTheme.Colors.charcoal)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder private var calculatorInputs: some View {
+        if showsVehicleHint {
+            vehicleHintCard
+        }
+
+        TargetBlendSelector(
+            options: ["E20", "E30", "E40", "E50", "E60", "E85"],
+            selectedBlend: $selectedBlend,
+            targetFuelEthanol: $targetFuelEthanol
+        )
+
+        ExpandableSection(
+            title: "Blend Guide",
+            subtitle: "Range vs Performance Potential",
+            isExpanded: $isGuideExpanded
+        ) {
+            BlendGuideSection(
+                selectedBlend: $selectedBlend,
+                targetFuelEthanol: $targetFuelEthanol
+            )
+        }
+
+        TankInputSection(
+            tankSize: $tankSize,
+            currentLevel: $currentLevel,
+            currentFuelEthanol: $currentFuelEthanol,
+            targetFuelEthanol: $targetFuelEthanol
+        )
+
+        // "Fuel Assumptions" (renamed from "Show Advanced Settings" — 2.3.0 UI polish
+        // pass): same controls, same defaults/remembered-value semantics, unchanged.
+        // The dynamic subtitle reuses ExpandableSection's existing "Title — Subtitle"
+        // header format (already used by Blend Guide above) rather than adding a new
+        // summary slot. In Simple Mode this section is visually demoted (.subtle
+        // emphasis) but never hidden or disabled — same component, same content,
+        // tapping it opens the exact same controls either way.
+        ExpandableSection(
+            title: "Fuel Assumptions",
+            subtitle: fuelAssumptionsSummary,
+            isExpanded: $isAdvancedExpanded,
+            emphasis: appExperienceMode == .simple ? .subtle : .normal
+        ) {
+            AdvancedSettingsSection(
+                e85Ethanol: $e85Ethanol,
+                e85Octane: $e85Octane,
+                gasEthanol: $gasEthanol,
+                gasOctane: $gasOctane
+            )
+        }
+    }
+
+    @ViewBuilder private var calculatorResults: some View {
+        if let warningMessage = calculation.warningMessage {
+            WarningCard(title: "Blend Warning", message: warningMessage)
+        }
+
+        if let guidanceMessage = calculation.guidanceMessage {
+            InfoCard(title: "Pump E85 Only", message: guidanceMessage)
+        }
+
+        BlendResultCard(result: calculation)
+
+        ExpandableSection(
+            title: "Pump Instructions",
+            subtitle: nil,
+            isExpanded: $isInstructionsExpanded
+        ) {
+            PumpInstructionsSection(result: calculation)
+        }
+
+        PrimaryButton(title: "+ Log This Fill-Up") {
+            guard hasBlendWarning == false else { return }
+            calculatorFuelLogDraft = FuelLogStore.prefillDraft(from: calculation, vehicle: activeVehicle)
+        }
+        .disabled(hasBlendWarning)
+        .opacity(hasBlendWarning ? 0.4 : 1)
+        .animation(.easeInOut(duration: 0.15), value: hasBlendWarning)
+    }
+
+    // AdMob Phase 2 — 85Blends Home Native placement. Bottom of the scroll,
+    // strictly after every functional control (never between inputs, never
+    // before the blend result) — see NativeAdView.swift's header for the
+    // non-interruptive design this follows. Free users only: Pro users never
+    // construct NativeAdView at all, so there's no ad request, ad view, or
+    // reserved placeholder for them.
+    @ViewBuilder private var calculatorNativeAd: some View {
+        if SubscriptionManager.shared.isProUser == false {
+            NativeAdView(placement: .calculatorHome)
+        }
     }
 
     private var calculatorFuelLogSheetBinding: Binding<Bool> {

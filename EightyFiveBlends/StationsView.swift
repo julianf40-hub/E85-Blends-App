@@ -49,6 +49,7 @@ struct StationsView: View {
     // timestamp (formerly the view-local lastNearbySearchDate below), so both survive
     // StationsView being recreated instead of resetting on every appearance.
     @Environment(StationsRecentSearchStore.self) private var stationsSearchStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var locationDeniedAlert = false
     @State private var liveStations: [LiveFuelStation] = []
     @State private var isSearchingLive = false
@@ -939,6 +940,7 @@ struct StationsView: View {
                 } else if usesPremiumStationsMapPresentation {
                     premiumStationsMapView
                         .frame(width: proxy.size.width, height: proxy.size.height)
+                        .layoutDiagnosticsScreen("stations-pro")
                 } else {
                     ScrollView(.vertical, showsIndicators: true) {
                         // 85Blends 2.4.2 — adaptive layout: on a wide window the map, search and filters (left) sit
@@ -946,22 +948,36 @@ struct StationsView: View {
                         // lazy list either way — only their placement changes — so the map camera, search state,
                         // selection, counts and the lazily loaded ad rows are untouched by a fold, unfold or resize.
                         // Every compact width keeps the original single column and order.
+                        //
+                        // Phase 3C — the column split sits after the radius selector: the left column is the map and its
+                        // nearby controls (the map is taller when expanded), the right column starts with the place search,
+                        // station filter and filter chips directly above the list they act on. Compact order is unchanged
+                        // (primary then secondary, the same sequence as before), so every compact width is identical.
+                        // On an expanded window the Pro promotion follows the map and its nearby controls (same column,
+                        // still always shown to Free users in Normal Mode), so the map leads the screen.
+                        let classicExpanded = AdaptiveLayoutPolicy.layoutClass(
+                            forContentWidth: proxy.size.width - 32, dynamicTypeSize: dynamicTypeSize) == .expanded
                         AdaptiveColumns(spacing: 16) {
                             headerSection
                             // The Trip Planner entry point is Normal Mode feature navigation — core
                             // station search, map, favorites, directions, and community pricing
                             // below remain fully functional in both modes.
-                            if appExperienceMode == .normal {
+                            if appExperienceMode == .normal, classicExpanded == false {
                                 proFeaturesSection
                             }
-                            mapSection
+                            mapSection(height: AdaptiveLayoutPolicy.classicStationsMapHeight(
+                                contentWidth: proxy.size.width - 32, viewportHeight: proxy.size.height,
+                                dynamicTypeSize: dynamicTypeSize))
                             findNearbyButton
                             radiusSelector
+                            if appExperienceMode == .normal, classicExpanded {
+                                proFeaturesSection
+                            }
+                        } secondary: {
                             locationSearchCard
                             activeTripBanner
                             searchCard
                             filterChipsRow
-                        } secondary: {
                             unifiedStationsSection
                         }
                         .padding(16)
@@ -976,6 +992,7 @@ struct StationsView: View {
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .clipped()
                     .background(AppTheme.Colors.charcoal)
+                    .layoutDiagnosticsScreen("stations-classic")
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -1749,7 +1766,7 @@ struct StationsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var mapSection: some View {
+    private func mapSection(height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "map.fill")
@@ -1844,7 +1861,7 @@ struct StationsView: View {
                         .padding(10)
                 }
             }
-            .frame(height: 200)
+            .frame(height: height)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)

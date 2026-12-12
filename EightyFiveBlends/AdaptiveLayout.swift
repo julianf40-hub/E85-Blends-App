@@ -69,6 +69,55 @@ enum AdaptiveLayoutPolicy {
         min(width, readableContentWidth)
     }
 
+    // MARK: Phase 3C screen refinements (all derived from the unchanged threshold above)
+
+    /// Classic/Free Stations map height: 200 pt (unchanged) unless the screen is laid out expanded, where the map gets
+    /// half the viewport height, between 200 and 380 pt.
+    static func classicStationsMapHeight(contentWidth: CGFloat, viewportHeight: CGFloat,
+                                         dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        guard layoutClass(forContentWidth: contentWidth, dynamicTypeSize: dynamicTypeSize) == .expanded,
+              viewportHeight.isFinite else { return 200 }
+        return min(max(200, (viewportHeight * 0.5).rounded()), 380)
+    }
+
+    /// The widest the Pro map's station detail card becomes on a wide window. Below this it keeps its existing
+    /// full-width placement, so compact phones are unchanged.
+    static let proStationDetailCardMaximumWidth: CGFloat = 440
+
+    /// The Pro map detail card's width cap inside a container of `containerWidth`, or nil for the existing full-width
+    /// card (every compact width, and accessibility text sizes, which need the room).
+    static func proStationDetailCardWidth(containerWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> CGFloat? {
+        layoutClass(forContentWidth: containerWidth - 32, dynamicTypeSize: dynamicTypeSize) == .expanded
+            ? proStationDetailCardMaximumWidth : nil
+    }
+
+    /// The shortest viewport in which Calculator's expanded layout scrolls its two columns independently. Below it the
+    /// expanded layout keeps the single shared scroll view (no forced side panel in a short window).
+    static let independentColumnsMinimumHeight: CGFloat = 420
+
+    /// Whether Calculator should use two independently scrolling columns for a screen of this size. `size` is the
+    /// screen's area ignoring the keyboard, so showing the keyboard never switches the arrangement.
+    static func usesIndependentColumns(screenSize: CGSize, horizontalPadding: CGFloat = 16,
+                                       dynamicTypeSize: DynamicTypeSize) -> Bool {
+        guard screenSize.height.isFinite, screenSize.height >= independentColumnsMinimumHeight else { return false }
+        return layoutClass(forContentWidth: screenSize.width - horizontalPadding * 2, dynamicTypeSize: dynamicTypeSize)
+            == .expanded
+    }
+
+    /// The width to give the At the Pump sheet on a window of `windowWidth`, or nil to keep the system's own sizing.
+    /// A wider sheet is requested only when it gives the Pump's columns at least the two-column threshold for this
+    /// text size (inside its 16 pt padding), so the Pump never becomes a wide sheet that still shows one column, and
+    /// a phone-width window always keeps the existing presentation. The sheet keeps `sheetSideMargin` from each window
+    /// edge and is never wider than `maximumPumpSheetWidth`.
+    static let maximumPumpSheetWidth: CGFloat = 960
+    static let pumpSheetSideMargin: CGFloat = 24
+
+    static func pumpSheetWidth(windowWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> CGFloat? {
+        guard windowWidth.isFinite, let threshold = twoColumnThreshold(for: dynamicTypeSize) else { return nil }
+        let width = min(windowWidth - pumpSheetSideMargin * 2, maximumPumpSheetWidth)
+        return width - 32 >= threshold ? width : nil
+    }
+
     /// The width of each column, and the leading inset that centres both, for an expanded layout.
     static func columnFrames(forContentWidth width: CGFloat) -> (columnWidth: CGFloat, leadingInset: CGFloat) {
         let total = min(width, maximumColumnsWidth)
@@ -202,6 +251,37 @@ extension View {
         #else
         ReadableWidthLayout { self }
         #endif
+    }
+}
+
+// MARK: - At the Pump sheet width (Phase 3C)
+
+/// Sizes the At the Pump sheet. On a window wide enough for the Pump's two columns (see
+/// `AdaptiveLayoutPolicy.pumpSheetWidth`) the sheet is given that width with the system's page height; otherwise it is
+/// exactly the system's automatic sizing, so phone-width windows keep their existing presentation. Only the sheet's size
+/// changes: it is the same `.sheet` presentation, so a fold or unfold while it is open resizes it in place and keeps
+/// every entered value.
+@available(iOS 18.0, *)
+struct AdaptivePumpSheetSizing: PresentationSizing {
+    var width: CGFloat?
+
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
+        guard let width else { return AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context) }
+        let page = PagePresentationSizing.page.proposedSize(for: root, context: context)
+        return ProposedViewSize(width: width, height: page.height)
+    }
+}
+
+extension View {
+    /// Applies `AdaptivePumpSheetSizing` for a presenting window of `windowWidth` (iOS 18+; unchanged before).
+    @ViewBuilder
+    func adaptivePumpSheetSizing(windowWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(AdaptivePumpSheetSizing(
+                width: AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: windowWidth, dynamicTypeSize: dynamicTypeSize)))
+        } else {
+            self
+        }
     }
 }
 

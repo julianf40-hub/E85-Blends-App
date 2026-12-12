@@ -137,6 +137,24 @@ struct StationsMapViewport: Equatable {
     /// Width of the floating map-control column (48pt buttons + 12pt margin) on the Pro map's trailing edge.
     static let controlColumnWidth: CGFloat = 60
 
+    /// Phase 3C — the viewport left clear by the Pro map's overlays. A bottom surface narrower than the map (the detail
+    /// card at its readable width on a wide window, `bottomSurfaceWidth` including its margin) is kept clear either as a
+    /// band across the bottom or as a strip down the leading edge, whichever leaves the larger visible area. A
+    /// full-width surface (`bottomSurfaceWidth` 0 or at least the map width) is always the bottom band, as before.
+    static func overlay(size: CGSize, topInset: CGFloat, hiddenBelow: CGFloat, bottomSurface: CGFloat,
+                        bottomSurfaceWidth: CGFloat, trailingInset: CGFloat) -> StationsMapViewport {
+        let band = StationsMapViewport(size: size, topInset: topInset, bottomInset: bottomSurface + hiddenBelow,
+                                       leadingInset: 0, trailingInset: trailingInset)
+        guard bottomSurface > 0, bottomSurfaceWidth > 0, bottomSurfaceWidth < size.width else { return band }
+        let strip = StationsMapViewport(size: size, topInset: topInset, bottomInset: hiddenBelow,
+                                        leadingInset: bottomSurfaceWidth, trailingInset: trailingInset)
+        return strip.visibleArea > band.visibleArea ? strip : band
+    }
+
+    var visibleArea: CGFloat {
+        max(size.width - leadingInset - trailingInset, 0) * max(size.height - topInset - bottomInset, 0)
+    }
+
     /// Fractions of the view that stay visible, clamped so a bad measurement can never collapse or explode a fit.
     var visibleFractions: (x: Double, y: Double)? {
         guard size.width > 1, size.height > 1 else { return nil }
