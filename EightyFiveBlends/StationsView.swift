@@ -2013,7 +2013,25 @@ struct StationsView: View {
         // results through the normal nearby search, so the count and fit describe the driver's
         // area instead of an empty list that would read as "0 stations".
         locationSearchText = ""
-        searchNearbyStations()
+        // Clear never requests location permission and never raises "Location Access Denied" — that belongs only to
+        // the explicit Find Nearby / My Location controls (see ClearSearchOutcome).
+        let outcome = ClearSearchOutcome.resolve(
+            authorization: .init(locationManager.authorizationStatus),
+            hasUsableFix: locationManager.latestCoordinate.map { isValidCoordinate(latitude: $0.latitude, longitude: $0.longitude) } ?? false,
+            hasCachedNearby: stationsSearchStore.snapshot != nil
+        )
+        switch outcome {
+        case .loadNearby:
+            searchNearbyStations()
+        case .awaitFix:
+            // Already authorized, so this cannot prompt; a failed wait stays silent like the automatic search.
+            pendingLiveSearchReason = .automaticNearby
+            locationManager.requestUserLocation()
+        case .restoreCached:
+            hydrateFromRecentSearchCacheIfNeeded()
+        case .showTypedSearchPrompt:
+            break
+        }
     }
 
     private func searchStationsNearTypedLocation() {
