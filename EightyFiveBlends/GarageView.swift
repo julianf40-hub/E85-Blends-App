@@ -342,6 +342,10 @@ struct GarageView: View {
         let deletedVehicleID = vehiclePendingDeletion.persistentModelID
         let wasActive = vehiclePendingDeletion.isActive
 
+        // 2.4.2: forget the deleted vehicle's remembered pump target.
+        if let memoryKey = PumpTargetMemory.key(for: vehiclePendingDeletion, among: vehicles) {
+            PumpTargetMemory().remove(forKey: memoryKey)
+        }
         modelContext.delete(vehiclePendingDeletion)
 
         if wasActive, let replacement = vehicles.first(where: { $0.persistentModelID != deletedVehicleID }) {

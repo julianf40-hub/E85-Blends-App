@@ -115,6 +115,10 @@ struct AtThePumpView: View {
         // Saved last-visit setup (UI memory). Values are range-validated so a stale or
         // corrupt preference can never produce an out-of-range calculation.
         let saved = AtThePumpView.savedSetup()
+        let pumpTargetMemory = PumpTargetMemory()
+        // 2.4.2: the legacy single target moves to the active vehicle once; every vehicle then has its own.
+        pumpTargetMemory.migrateLegacyTarget(
+            activeVehicle: activeVehicle, among: garageVehicles, pumpContentIsValid: saved.pumpE85Content != nil)
 
         // Tank size: the vehicle's own real capacity if it has one (audit item 4) — a selected
         // vehicle with no known tank capacity must never be silently treated as a real number.
@@ -152,9 +156,11 @@ struct AtThePumpView: View {
         // target, a new-semantics vehicle uses its own preference / the app-level preference /
         // E30, exactly as the main Calculator tab resolves it, so the two screens can never
         // disagree once there's no more specific pump-visit memory to use.
-        let resolvedTargetEthanol = saved.targetIsMaxE85
-            ? resolvedPumpEthanol
-            : (saved.targetBlend ?? PreferredTargetResolution.resolve(vehicle: activeVehicle, appPreferredTarget: AppPreferredTargetBlend.currentPercent()))
+        let resolvedTarget = pumpTargetMemory.resolvedTarget(
+            for: activeVehicle, among: garageVehicles,
+            defaultPercent: PreferredTargetResolution.resolve(vehicle: activeVehicle, appPreferredTarget: AppPreferredTargetBlend.currentPercent()),
+            pumpContentIsValid: saved.pumpE85Content != nil)
+        let resolvedTargetEthanol = resolvedTarget.isMaxE85 ? resolvedPumpEthanol : resolvedTarget.percent
         let resolvedFuelLevel = saved.fuelLevel ?? initialCurrentFuelLevelPercent
         // Gas ethanol: an app-level advanced setting, not a vehicle property (audit item 10).
         let resolvedGasEthanol = GasEthanolResolution.resolve(remembered: RememberedFuelPreferenceStore.rememberedGasEthanolPercent())
@@ -172,7 +178,7 @@ struct AtThePumpView: View {
         _gasOctane = State(initialValue: resolvedGasOctane)
         _currentEthanolInput = State(initialValue: AtThePumpView.formatInput(resolvedCurrentEthanol))
         _pumpFuelSelection = State(initialValue: saved.fuelType)
-        _isMaxE85Selected = State(initialValue: saved.targetIsMaxE85)
+        _isMaxE85Selected = State(initialValue: resolvedTarget.isMaxE85)
 
         // Pre-fill E85 price if a station context is already known at presentation time
         // (auto-prompt/notification opens resolve synchronously before the sheet
@@ -223,8 +229,9 @@ struct AtThePumpView: View {
 
     private func persistLastPumpSetup() {
         let defaults = UserDefaults.standard
-        defaults.set(targetEthanolPercent, forKey: AppPreferenceKey.lastPumpTargetBlend)
-        defaults.set(isMaxE85Selected, forKey: AppPreferenceKey.lastPumpTargetIsMaxE85)
+        PumpTargetMemory().remember(
+            .init(percent: targetEthanolPercent, isMaxE85: isMaxE85Selected),
+            for: activeVehicle, among: garageVehicles, defaultPercent: defaultTargetForActiveVehicle)
         // Routed through the same centralized store the main Calculator tab now reads/writes
         // (audit item 9) — same key as before (lastPumpE85Content), just written from one place.
         RememberedFuelPreferenceStore.rememberPumpEthanolPercent(e85EthanolPercent)
@@ -664,7 +671,18 @@ struct AtThePumpView: View {
     /// octane. The target, fuel level, pump fuel and entered prices are pump-visit choices (a fresh
     /// opening restores them from the app-wide last-visit memory, not from the vehicle), so they
     /// stay as the driver left them.
+    private var defaultTargetForActiveVehicle: Double {
+        PreferredTargetResolution.resolve(vehicle: activeVehicle, appPreferredTarget: AppPreferredTargetBlend.currentPercent())
+    }
+
     private func applyActiveVehicle() {
+        // 2.4.2: each vehicle has its own remembered target; switching restores it (or the vehicle's default).
+        let target = PumpTargetMemory().resolvedTarget(
+            for: activeVehicle, among: garageVehicles, defaultPercent: defaultTargetForActiveVehicle,
+            pumpContentIsValid: AtThePumpView.savedSetup().pumpE85Content != nil)
+        isMaxE85Selected = target.isMaxE85
+        targetEthanolPercent = target.isMaxE85 ? e85EthanolPercent : target.percent
+
         // The Calculator tab re-applies the new vehicle's defaults on a switch, which leaves its
         // tank field blank for a vehicle with no tank size (CalculatorView.applyDefaultsIfNeeded).
         // The tank size captured when this sheet opened belonged to the previous vehicle, so the
