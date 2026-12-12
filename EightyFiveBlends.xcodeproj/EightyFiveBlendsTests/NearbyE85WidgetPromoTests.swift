@@ -33,3 +33,47 @@ struct NearbyE85WidgetPromoTests {
         #expect(NearbyE85WidgetPreviewView.tagline == "See nearby E85 stations from your Home Screen")
     }
 }
+
+// MARK: - Live-manager overload (Release-compilation regression)
+//
+// `MoreView` used to read `SubscriptionManager.isDebugProOverrideActive` directly. That member exists only under
+// `#if DEBUG || INTERNAL_BUILD`, so the Release configuration did not compile. The promo now resolves the override
+// inside `NearbyE85WidgetPromo.isShown(for:)`, which supplies the constant `false` outside those configurations.
+// The Release compile itself is the regression check for the `#else` branch (tests cannot run in Release).
+
+#if DEBUG || INTERNAL_BUILD
+@Suite(.serialized)
+struct NearbyE85WidgetPromoLiveManagerTests {
+    private func plainForm(_ manager: SubscriptionManager) -> Bool {
+        NearbyE85WidgetPromo.isShown(isEntitlementPending: manager.isInitialEntitlementResolutionPending,
+                                     isPro: manager.isProUser,
+                                     hasAuthoritativeProStatus: manager.hasAuthoritativeProStatus,
+                                     isDebugProOverrideActive: manager.isDebugProOverrideActive)
+    }
+
+    @Test("The live-manager overload matches the plain form for every override state")
+    func matchesPlainFormForEveryOverride() {
+        let manager = SubscriptionManager.shared
+        let original = manager.debugProOverride
+        defer { manager.debugProOverride = original }
+
+        for override in SubscriptionManager.DebugProOverride.allCases {
+            manager.debugProOverride = override
+            #expect(NearbyE85WidgetPromo.isShown(for: manager) == plainForm(manager))
+        }
+    }
+
+    @Test("Force Pro never shows the Free promo; Off with no authoritative status never counts as an override")
+    func overrideSemanticsPreserved() {
+        let manager = SubscriptionManager.shared
+        let original = manager.debugProOverride
+        defer { manager.debugProOverride = original }
+
+        manager.debugProOverride = .forcePro
+        #expect(NearbyE85WidgetPromo.isShown(for: manager) == false)
+
+        manager.debugProOverride = .off
+        #expect(manager.isDebugProOverrideActive == false)
+    }
+}
+#endif

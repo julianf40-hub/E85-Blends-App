@@ -348,12 +348,7 @@ struct MoreView: View {
 
             // 85Blends 2.4.2 — confirmed Free users only (hidden until the entitlement resolves,
             // and for Pro users, who already have the widget).
-            if NearbyE85WidgetPromo.isShown(
-                isEntitlementPending: SubscriptionManager.shared.isInitialEntitlementResolutionPending,
-                isPro: SubscriptionManager.shared.isProUser,
-                hasAuthoritativeProStatus: SubscriptionManager.shared.hasAuthoritativeProStatus,
-                isDebugProOverrideActive: SubscriptionManager.shared.isDebugProOverrideActive
-            ) {
+            if NearbyE85WidgetPromo.isShown(for: SubscriptionManager.shared) {
                 ProFeatureLockView(
                     icon: "fuelpump.fill",
                     title: "Nearby E85 Widget",

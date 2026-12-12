@@ -87,4 +87,20 @@ enum NearbyE85WidgetPromo {
                         hasAuthoritativeProStatus: Bool, isDebugProOverrideActive: Bool = false) -> Bool {
         isEntitlementPending == false && isPro == false && (hasAuthoritativeProStatus || isDebugProOverrideActive)
     }
+
+    /// `isShown(...)` fed from the live `SubscriptionManager`. The Developer Pro Override does not exist in App Store
+    /// builds (`#if DEBUG || INTERNAL_BUILD`), so this is the one place that conditional is resolved for the promo —
+    /// the same shape as `NearbyE85WidgetAccessPublisher.mirroredStatus(for:)`. Outside those configurations the
+    /// override input is the constant `false`, so no development-only entitlement path can reach a production build.
+    static func isShown(for manager: SubscriptionManager) -> Bool {
+        #if DEBUG || INTERNAL_BUILD
+        let isDebugProOverrideActive = manager.isDebugProOverrideActive
+        #else
+        let isDebugProOverrideActive = false
+        #endif
+        return isShown(isEntitlementPending: manager.isInitialEntitlementResolutionPending,
+                       isPro: manager.isProUser,
+                       hasAuthoritativeProStatus: manager.hasAuthoritativeProStatus,
+                       isDebugProOverrideActive: isDebugProOverrideActive)
+    }
 }
