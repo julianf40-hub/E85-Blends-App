@@ -495,22 +495,28 @@ struct AtThePumpView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     headerCard
-                    vehicleCard
-                    targetBlendCard
-                    fuelLevelCard
-                    partialFillCard
-                    currentEthanolCard
-                    pumpFuelCard
-                    blendWarningCard
-                    heroResultCard
-                    blendResultCard
-                    budgetWarningCard
-                    if canLogFillUp {
-                        pumpStepsCard
+                    // 85Blends 2.4.2 — adaptive layout: on a wide window the vehicle and blend settings (left) sit
+                    // beside the fueling instructions and results (right), so the gallons to add stay in view while the
+                    // settings change. Every compact width keeps the original single column and order.
+                    AdaptiveColumns(spacing: 16) {
+                        vehicleCard
+                        targetBlendCard
+                        fuelLevelCard
+                        partialFillCard
+                        currentEthanolCard
+                        pumpFuelCard
+                    } secondary: {
+                        blendWarningCard
+                        heroResultCard
+                        blendResultCard
+                        budgetWarningCard
+                        if canLogFillUp {
+                            pumpStepsCard
+                        }
+                        stationContextCard
+                        safetyDisclaimer
+                        actionButtons
                     }
-                    stationContextCard
-                    safetyDisclaimer
-                    actionButtons
                 }
                 .padding(16)
             }

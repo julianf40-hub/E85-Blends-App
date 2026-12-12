@@ -241,80 +241,85 @@ struct CalculatorView: View {
                     headerSection
                     compareFuelCostCard
 
-                    if showsVehicleHint {
-                        vehicleHintCard
-                    }
+                    // 85Blends 2.4.2 — adaptive layout: on a wide window the blend inputs (left) and the calculated
+                    // results (right) sit side by side; on every compact width this is the same single column as before.
+                    // Calculation, validation and logging are untouched: both groups read the same state.
+                    AdaptiveColumns(spacing: 16) {
+                        if showsVehicleHint {
+                            vehicleHintCard
+                        }
 
-                    TargetBlendSelector(
-                        options: ["E20", "E30", "E40", "E50", "E60", "E85"],
-                        selectedBlend: $selectedBlend,
-                        targetFuelEthanol: $targetFuelEthanol
-                    )
-
-                    ExpandableSection(
-                        title: "Blend Guide",
-                        subtitle: "Range vs Performance Potential",
-                        isExpanded: $isGuideExpanded
-                    ) {
-                        BlendGuideSection(
+                        TargetBlendSelector(
+                            options: ["E20", "E30", "E40", "E50", "E60", "E85"],
                             selectedBlend: $selectedBlend,
                             targetFuelEthanol: $targetFuelEthanol
                         )
-                    }
 
-                    TankInputSection(
-                        tankSize: $tankSize,
-                        currentLevel: $currentLevel,
-                        currentFuelEthanol: $currentFuelEthanol,
-                        targetFuelEthanol: $targetFuelEthanol
-                    )
+                        ExpandableSection(
+                            title: "Blend Guide",
+                            subtitle: "Range vs Performance Potential",
+                            isExpanded: $isGuideExpanded
+                        ) {
+                            BlendGuideSection(
+                                selectedBlend: $selectedBlend,
+                                targetFuelEthanol: $targetFuelEthanol
+                            )
+                        }
 
-                    // "Fuel Assumptions" (renamed from "Show Advanced Settings" — 2.3.0 UI polish
-                    // pass): same controls, same defaults/remembered-value semantics, unchanged.
-                    // The dynamic subtitle reuses ExpandableSection's existing "Title — Subtitle"
-                    // header format (already used by Blend Guide above) rather than adding a new
-                    // summary slot. In Simple Mode this section is visually demoted (.subtle
-                    // emphasis) but never hidden or disabled — same component, same content,
-                    // tapping it opens the exact same controls either way.
-                    ExpandableSection(
-                        title: "Fuel Assumptions",
-                        subtitle: fuelAssumptionsSummary,
-                        isExpanded: $isAdvancedExpanded,
-                        emphasis: appExperienceMode == .simple ? .subtle : .normal
-                    ) {
-                        AdvancedSettingsSection(
-                            e85Ethanol: $e85Ethanol,
-                            e85Octane: $e85Octane,
-                            gasEthanol: $gasEthanol,
-                            gasOctane: $gasOctane
+                        TankInputSection(
+                            tankSize: $tankSize,
+                            currentLevel: $currentLevel,
+                            currentFuelEthanol: $currentFuelEthanol,
+                            targetFuelEthanol: $targetFuelEthanol
                         )
-                    }
 
-                    if let warningMessage = calculation.warningMessage {
-                        WarningCard(title: "Blend Warning", message: warningMessage)
-                    }
+                        // "Fuel Assumptions" (renamed from "Show Advanced Settings" — 2.3.0 UI polish
+                        // pass): same controls, same defaults/remembered-value semantics, unchanged.
+                        // The dynamic subtitle reuses ExpandableSection's existing "Title — Subtitle"
+                        // header format (already used by Blend Guide above) rather than adding a new
+                        // summary slot. In Simple Mode this section is visually demoted (.subtle
+                        // emphasis) but never hidden or disabled — same component, same content,
+                        // tapping it opens the exact same controls either way.
+                        ExpandableSection(
+                            title: "Fuel Assumptions",
+                            subtitle: fuelAssumptionsSummary,
+                            isExpanded: $isAdvancedExpanded,
+                            emphasis: appExperienceMode == .simple ? .subtle : .normal
+                        ) {
+                            AdvancedSettingsSection(
+                                e85Ethanol: $e85Ethanol,
+                                e85Octane: $e85Octane,
+                                gasEthanol: $gasEthanol,
+                                gasOctane: $gasOctane
+                            )
+                        }
+                    } secondary: {
+                        if let warningMessage = calculation.warningMessage {
+                            WarningCard(title: "Blend Warning", message: warningMessage)
+                        }
 
-                    if let guidanceMessage = calculation.guidanceMessage {
-                        InfoCard(title: "Pump E85 Only", message: guidanceMessage)
-                    }
+                        if let guidanceMessage = calculation.guidanceMessage {
+                            InfoCard(title: "Pump E85 Only", message: guidanceMessage)
+                        }
 
-                    BlendResultCard(result: calculation)
+                        BlendResultCard(result: calculation)
 
-                    ExpandableSection(
-                        title: "Pump Instructions",
-                        subtitle: nil,
-                        isExpanded: $isInstructionsExpanded
-                    ) {
-                        PumpInstructionsSection(result: calculation)
-                    }
+                        ExpandableSection(
+                            title: "Pump Instructions",
+                            subtitle: nil,
+                            isExpanded: $isInstructionsExpanded
+                        ) {
+                            PumpInstructionsSection(result: calculation)
+                        }
 
-                    PrimaryButton(title: "+ Log This Fill-Up") {
-                        guard hasBlendWarning == false else { return }
-                        calculatorFuelLogDraft = FuelLogStore.prefillDraft(from: calculation, vehicle: activeVehicle)
+                        PrimaryButton(title: "+ Log This Fill-Up") {
+                            guard hasBlendWarning == false else { return }
+                            calculatorFuelLogDraft = FuelLogStore.prefillDraft(from: calculation, vehicle: activeVehicle)
+                        }
+                        .disabled(hasBlendWarning)
+                        .opacity(hasBlendWarning ? 0.4 : 1)
+                        .animation(.easeInOut(duration: 0.15), value: hasBlendWarning)
                     }
-                    .disabled(hasBlendWarning)
-                    .opacity(hasBlendWarning ? 0.4 : 1)
-                    .animation(.easeInOut(duration: 0.15), value: hasBlendWarning)
 
                     // AdMob Phase 2 — 85Blends Home Native placement. Bottom of the scroll,
                     // strictly after every functional control (never between inputs, never

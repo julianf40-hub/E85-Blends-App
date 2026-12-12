@@ -44,21 +44,25 @@ struct GarageView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         headerSection
 
-                        if let activeVehicle {
-                            ActiveVehicleCard(
-                                vehicle: activeVehicle,
-                                editAction: { sheetContext = .edit(activeVehicle) },
-                                odometerAction: { beginOdometerUpdate(for: activeVehicle) }
-                            )
-                        } else {
-                            // Distinguish "no vehicles saved yet" from "vehicles exist but none is
-                            // flagged active" (e.g. restored/synced data) — the two need different
-                            // guidance, and the second must not tell the user to add a vehicle they
-                            // already have.
-                            EmptyGarageCard(hasSavedVehicles: vehicles.isEmpty == false)
+                        // 85Blends 2.4.2 — adaptive layout: on a wide window the active vehicle (left) sits beside the
+                        // saved vehicles it is chosen from (right); every compact width keeps the original single column.
+                        AdaptiveColumns(spacing: 16) {
+                            if let activeVehicle {
+                                ActiveVehicleCard(
+                                    vehicle: activeVehicle,
+                                    editAction: { sheetContext = .edit(activeVehicle) },
+                                    odometerAction: { beginOdometerUpdate(for: activeVehicle) }
+                                )
+                            } else {
+                                // Distinguish "no vehicles saved yet" from "vehicles exist but none is
+                                // flagged active" (e.g. restored/synced data) — the two need different
+                                // guidance, and the second must not tell the user to add a vehicle they
+                                // already have.
+                                EmptyGarageCard(hasSavedVehicles: vehicles.isEmpty == false)
+                            }
+                        } secondary: {
+                            savedVehiclesSection
                         }
-
-                        savedVehiclesSection
                     }
                     .padding(16)
                 }

@@ -941,7 +941,12 @@ struct StationsView: View {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 } else {
                     ScrollView(.vertical, showsIndicators: true) {
-                        VStack(alignment: .leading, spacing: 16) {
+                        // 85Blends 2.4.2 — adaptive layout: on a wide window the map, search and filters (left) sit
+                        // beside the station list (right). It is the same single ScrollView, map, refresh control and
+                        // lazy list either way — only their placement changes — so the map camera, search state,
+                        // selection, counts and the lazily loaded ad rows are untouched by a fold, unfold or resize.
+                        // Every compact width keeps the original single column and order.
+                        AdaptiveColumns(spacing: 16) {
                             headerSection
                             // The Trip Planner entry point is Normal Mode feature navigation — core
                             // station search, map, favorites, directions, and community pricing
@@ -956,6 +961,7 @@ struct StationsView: View {
                             activeTripBanner
                             searchCard
                             filterChipsRow
+                        } secondary: {
                             unifiedStationsSection
                         }
                         .padding(16)
