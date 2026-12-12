@@ -137,6 +137,20 @@ enum AppTheme {
         }
 
         static var primaryGreen: Color { AccentThemeStore.shared.current.primaryColor }
+        /// 85Blends 2.4.2 Phase 3C — the accent used as TEXT on light surfaces (result values, the Pump headline). The
+        /// Original Green accent is ~1.6:1 on white, below even the 3:1 large-text minimum, so light mode uses a deeper
+        /// shade of the same green (~5.1:1 on white). Performance Blue already reaches ~5.2:1 and is unchanged, as are dark
+        /// and OLED appearances and every fill, stroke and chip that uses `primaryGreen`.
+        static var primaryGreenText: Color {
+            let theme = AccentThemeStore.shared.current
+            let light = theme == .originalGreen ? Color(red: 0.05, green: 0.50, blue: 0.24) : theme.primaryColor
+            return dynamic(light: light, dark: theme.primaryColor, oled: theme.primaryColor)
+        }
+
+        /// `primaryGreenText` when `accent` is the primary accent, otherwise `accent` unchanged.
+        static func readableText(for accent: Color) -> Color {
+            accent == primaryGreen ? primaryGreenText : accent
+        }
         // Light mode: soft tint of the active accent so selected chips, icon halos, and active states
         // read as the accent without the muddy dark-sage/dark-navy used on dark surfaces.
         // Dark/OLED: keeps the existing dark muted fill from AppAccentTheme.softFillColor for contrast.

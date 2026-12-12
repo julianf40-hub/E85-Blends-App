@@ -285,6 +285,53 @@ extension View {
     }
 }
 
+// MARK: - Wrapping row (Phase 3C)
+
+/// Places its subviews left to right at their ideal size and starts a new row when the next one does not fit, so short
+/// labels (the Calculator's blend chips at accessibility text sizes) wrap onto more rows instead of truncating. A
+/// subview wider than the row is proposed the row's width, so its own text wraps rather than truncates.
+struct WrappingRowLayout: Layout {
+    var spacing: CGFloat = 10
+    var rowSpacing: CGFloat = 10
+
+    private func rows(for width: CGFloat, subviews: Subviews) -> [[(index: Int, size: CGSize)]] {
+        var rows: [[(index: Int, size: CGSize)]] = [[]]
+        var x: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            var size = subview.sizeThatFits(.unspecified)
+            if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if x > 0, x + size.width > width {
+                rows.append([]); x = 0
+            }
+            rows[rows.count - 1].append((index, size))
+            x += size.width + spacing
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rows = rows(for: width, subviews: subviews)
+        let height = rows.map { $0.map(\.size.height).max() ?? 0 }.reduce(0, +) + rowSpacing * CGFloat(max(rows.count - 1, 0))
+        let widest = rows.map { row in row.map(\.size.width).reduce(0, +) + spacing * CGFloat(max(row.count - 1, 0)) }.max() ?? 0
+        return CGSize(width: proposal.width ?? widest, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(for: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            let rowHeight = row.map(\.size.height).max() ?? 0
+            for item in row {
+                subviews[item.index].place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                                           proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
+            }
+            y += rowHeight + rowSpacing
+        }
+    }
+}
+
 #if !INTERNAL_BUILD
 extension View {
     /// Layout diagnostics screen label: an inlined no-op outside INTERNAL_BUILD (see InternalLayoutDiagnostics.swift).

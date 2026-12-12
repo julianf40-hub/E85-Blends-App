@@ -1014,43 +1014,75 @@ struct CalculatorView: View {
         RememberedFuelPreferenceStore.rememberGasEthanolPercent(value)
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("BLEND TOOL")
-                    .font(.caption.weight(.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(AppTheme.Colors.textMuted)
+    // Phase 3C — at accessibility text sizes the title never breaks mid-word beside Pump ("Calculato/r"): when the
+    // title and the button do not both fit on one line, the button moves under the text. Every other text size keeps
+    // the original row exactly (where the title already wraps between words on narrow phones).
+    @ViewBuilder private var headerSection: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    headerText(accessibilityArrangement: true, titleFixed: true)
+                    Spacer()
+                    pumpButton
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    headerText(accessibilityArrangement: true, titleFixed: false)
+                    pumpButton
+                }
+            }
+        } else {
+            HStack(alignment: .top, spacing: 16) {
+                headerText(accessibilityArrangement: false, titleFixed: false)
+                Spacer()
+                pumpButton
+            }
+        }
+    }
 
-                Text("E85 Calculator")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.Colors.textPrimary)
+    @ViewBuilder private func headerText(accessibilityArrangement: Bool, titleFixed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("BLEND TOOL")
+                .font(.caption.weight(.bold))
+                .tracking(1.4)
+                .foregroundStyle(AppTheme.Colors.textMuted)
 
+            Text("E85 Calculator")
+                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.Colors.textPrimary)
+                .fixedSize(horizontal: titleFixed, vertical: false)
+
+            if accessibilityArrangement {
+                // Ideal width 0: only the title and the button decide whether the row fits; the nickname wraps.
+                Text(headerNickname)
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.Colors.textSecondary)
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            } else {
                 Text(headerNickname)
                     .font(.subheadline)
                     .foregroundStyle(AppTheme.Colors.textSecondary)
             }
+        }
+    }
 
-            Spacer()
-
-            Button {
-                openPumpMode()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "fuelpump.fill")
-                    Text("Pump")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.Colors.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(AppTheme.Colors.surfaceElevated)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(AppTheme.Colors.border, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    private var pumpButton: some View {
+        Button {
+            openPumpMode()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "fuelpump.fill")
+                Text("Pump")
             }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppTheme.Colors.textPrimary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AppTheme.Colors.surfaceElevated)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(AppTheme.Colors.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -1168,6 +1200,7 @@ private struct TargetBlendSelector: View {
     let options: [String]
     @Binding var selectedBlend: String
     @Binding var targetFuelEthanol: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1175,49 +1208,60 @@ private struct TargetBlendSelector: View {
                 .font(.headline)
                 .foregroundStyle(AppTheme.Colors.textPrimary)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(options, id: \.self) { blend in
-                        Button {
-                            AppHaptics.selection()
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
-                                selectedBlend = blend
-                                targetFuelEthanol = String(blend.dropFirst())
-                            }
-                        } label: {
-                            Text(blend)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(
-                                    selectedBlend == blend
-                                    ? AppTheme.Colors.textPrimary
-                                    : AppTheme.Colors.textSecondary
-                                )
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .background(
-                                    selectedBlend == blend
-                                    ? AppTheme.Colors.primaryGreen
-                                    : AppTheme.Colors.cardBackground
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(
-                                            selectedBlend == blend
-                                            ? AppTheme.Colors.primaryGreen.opacity(0.95)
-                                            : AppTheme.Colors.borderColor,
-                                            lineWidth: 1
-                                        )
-                                )
-                                .scaleEffect(selectedBlend == blend ? 1.04 : 1)
-                                .opacity(selectedBlend == blend ? 1 : 0.88)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: selectedBlend)
+            // Phase 3C — at accessibility text sizes the chips wrap onto more rows (every label whole) instead of a
+            // sideways-scrolling row that clipped labels; other text sizes keep the original scrolling row.
+            if dynamicTypeSize.isAccessibilitySize {
+                WrappingRowLayout(spacing: 10, rowSpacing: 10) {
+                    ForEach(options, id: \.self) { blend in chip(blend) }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(options, id: \.self) { blend in chip(blend) }
                     }
                 }
             }
         }
+    }
+
+    private func chip(_ blend: String) -> some View {
+        Button {
+            AppHaptics.selection()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                selectedBlend = blend
+                targetFuelEthanol = String(blend.dropFirst())
+            }
+        } label: {
+            Text(blend)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(
+                    selectedBlend == blend
+                    ? AppTheme.Colors.textPrimary
+                    : AppTheme.Colors.textSecondary
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(
+                    selectedBlend == blend
+                    ? AppTheme.Colors.primaryGreen
+                    : AppTheme.Colors.cardBackground
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(
+                            selectedBlend == blend
+                            ? AppTheme.Colors.primaryGreen.opacity(0.95)
+                            : AppTheme.Colors.borderColor,
+                            lineWidth: 1
+                        )
+                )
+                .scaleEffect(selectedBlend == blend ? 1.04 : 1)
+                .opacity(selectedBlend == blend ? 1 : 0.88)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedBlend == blend ? .isSelected : [])
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: selectedBlend)
     }
 }
 
@@ -1357,7 +1401,7 @@ private struct BlendResultCard: View {
 
             Text(value)
                 .font(.system(size: 28, weight: .bold, design: .rounded))
-                .foregroundStyle(accent)
+                .foregroundStyle(AppTheme.Colors.readableText(for: accent))
                 .minimumScaleFactor(0.8)
                 .lineLimit(1)
 

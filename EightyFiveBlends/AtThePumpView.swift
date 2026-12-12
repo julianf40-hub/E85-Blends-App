@@ -573,7 +573,7 @@ struct AtThePumpView: View {
 
                     Text(headline)
                         .font(.system(size: 30, weight: .bold, design: .rounded))
-                        .foregroundStyle(canLogFillUp ? AppTheme.Colors.primaryGreen : AppTheme.Colors.textPrimary)
+                        .foregroundStyle(canLogFillUp ? AppTheme.Colors.primaryGreenText : AppTheme.Colors.textPrimary)
                         .minimumScaleFactor(0.6)
                         .lineLimit(3)
                         .contentTransition(.numericText())
@@ -1768,7 +1768,7 @@ struct AtThePumpView: View {
 
             Text(value)
                 .font(.system(size: 38, weight: .bold, design: .rounded))
-                .foregroundStyle(accent)
+                .foregroundStyle(AppTheme.Colors.readableText(for: accent))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }

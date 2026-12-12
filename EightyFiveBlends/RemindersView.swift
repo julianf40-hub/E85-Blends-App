@@ -318,39 +318,57 @@ struct RemindersView: View {
         .buttonStyle(.plain)
     }
 
+    // Phase 3C — the title never wraps mid-word beside Add Reminder: when the title and the button do not both fit on
+    // one line (the folded Duo's 350 pt), the button moves under the text. Wider screens keep the original row.
     private var headerSection: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("SERVICE TRACKING")
-                    .font(.caption.weight(.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(AppTheme.Colors.textMuted)
-
-                Text("Reminders")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.Colors.textPrimary)
-
-                Text("Stay on top of service intervals and recurring vehicle tasks.")
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.Colors.textSecondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                headerText(titleFixed: true)
+                Spacer()
+                addReminderButton
             }
+            VStack(alignment: .leading, spacing: 12) {
+                headerText(titleFixed: false)
+                addReminderButton
+            }
+        }
+    }
 
-            Spacer()
+    private func headerText(titleFixed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("SERVICE TRACKING")
+                .font(.caption.weight(.bold))
+                .tracking(1.4)
+                .foregroundStyle(AppTheme.Colors.textMuted)
 
-            Button {
-                isAddingReminder = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus")
-                    Text("Add Reminder")
-                }
-                .font(.subheadline.weight(.semibold))
+            Text("Reminders")
+                .font(.system(size: 34, weight: .bold, design: .rounded))
                 .foregroundStyle(AppTheme.Colors.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(AppTheme.Colors.accentGreen)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .fixedSize(horizontal: titleFixed, vertical: false)
+                .accessibilityAddTraits(.isHeader)
+
+            // Ideal width 0: only the title and the button decide whether the row fits; the description wraps.
+            Text("Stay on top of service intervals and recurring vehicle tasks.")
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.Colors.textSecondary)
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var addReminderButton: some View {
+        Button {
+            isAddingReminder = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                Text("Add Reminder")
             }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppTheme.Colors.textPrimary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AppTheme.Colors.accentGreen)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
