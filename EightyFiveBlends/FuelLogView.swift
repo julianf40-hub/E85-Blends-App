@@ -415,7 +415,7 @@ struct FuelLogView: View {
                 let service = try CommunityPriceService()
                 let normalizedStationKey = normalizedStationKey(for: context)
 
-                let station = try await service.upsertCommunityStation(
+                let stationID = try await service.resolveStationRecordID(
                     normalizedStationKey: normalizedStationKey,
                     name: context.stationName,
                     streetAddress: context.optionalStreetAddress,
@@ -428,7 +428,7 @@ struct FuelLogView: View {
 
                 _ = try await service.submitPriceReport(
                     normalizedStationKey: normalizedStationKey,
-                    stationID: station.id,
+                    stationID: stationID,
                     price: context.e85PricePerGallon,
                     reportedAt: context.fillUpDate
                 )

@@ -147,7 +147,7 @@ enum NearbyE85LocationRefreshCoordinator {
                 id: station.id, name: station.name, address: station.address,
                 latitude: station.latitude, longitude: station.longitude,
                 distanceMiles: userLocation.distance(from: CLLocation(latitude: station.latitude, longitude: station.longitude)) / 1_609.344,
-                price: station.price, ethanol: station.ethanol)
+                price: station.price, ethanol: station.ethanol, addressParts: station.addressParts)
         }
         guard recomputed.contains(where: { $0.distanceMiles <= cached.radiusMiles }) else { return nil }
         return .make(stations: recomputed, radiusMiles: cached.radiusMiles, updatedAt: cached.updatedAt,

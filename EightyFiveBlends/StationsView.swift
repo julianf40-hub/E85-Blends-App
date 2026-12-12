@@ -3294,17 +3294,23 @@ struct StationsView: View {
             return NearbyE85Station(id: key, name: live.name,
                                    address: [live.address, live.city, live.state, live.zip].filter { !$0.isEmpty }.joined(separator: ", "),
                                    latitude: live.latitude, longitude: live.longitude, distanceMiles: live.distanceMiles,
-                                   price: localPrice ?? communityPrice, ethanol: ethanol)
+                                   price: localPrice ?? communityPrice, ethanol: ethanol,
+                                   addressParts: .make(street: live.address, city: live.city, state: live.state, zip: live.zip))
         }
         NearbyE85Publisher.publish(.make(stations: items, radiusMiles: snapshot.radiusMiles,
                                          updatedAt: snapshot.fetchedAt, locationAt: searchLocationAt,
                                          userLatitude: snapshot.center.latitude, userLongitude: snapshot.center.longitude))
     }
 
+    /// Refreshes the community price AND ethanol summaries for every saved and live station key in one pass.
+    ///
+    /// 85Blends 2.4.2 — reads through `CommunityPriceService.fetchCommunityLatest(keys:)` (the shared identity function when
+    /// the backend has it, else the existing table reads), and applies each key on its own: a key that failed keeps what it
+    /// showed, so one bad key no longer blanks every price. The banner appears only when every key failed.
     private func refreshCommunityPricePreviews() {
-        refreshCommunityEthanolPreviews()
         publishNearbyWidgetSnapshot()
         communityPriceTask?.cancel()
+        communityEthanolTask?.cancel()
 
         let keys = Set(
             stations.compactMap(normalizedStationKey(for:)) +
@@ -3314,120 +3320,46 @@ struct StationsView: View {
         guard keys.isEmpty == false else {
             communityPriceSummaries = [:]
             communityPriceSyncMessage = nil
-            return
-        }
-
-        communityPriceTask = Task {
-            do {
-                let service = try CommunityReportFixture.makeService()
-                let summaries = try await fetchCommunitySummaries(keys: keys, service: service)
-                guard Task.isCancelled == false else { return }
-                await MainActor.run {
-                    communityPriceSummaries = summaries
-                    communityPriceSyncMessage = nil
-                    publishNearbyWidgetSnapshot()
-                }
-            } catch {
-                guard Task.isCancelled == false else { return }
-                await MainActor.run {
-                    communityPriceSummaries = [:]
-                    if let serviceError = error as? CommunityPriceServiceError,
-                       case .notConfigured = serviceError {
-                        communityPriceSyncMessage = "Community prices are not available right now."
-                    } else {
-                        communityPriceSyncMessage = "Community prices are temporarily unavailable. Local prices are still shown."
-                    }
-                }
-            }
-        }
-    }
-
-    private func refreshCommunityEthanolPreviews() {
-        communityEthanolTask?.cancel()
-
-        let keys = Set(
-            stations.compactMap(normalizedStationKey(for:)) +
-            liveStations.compactMap(normalizedStationKey(for:))
-        )
-
-        guard keys.isEmpty == false else {
             communityEthanolSummaries = [:]
             communityEthanolSyncMessage = nil
             return
         }
 
-        communityEthanolTask = Task {
+        communityPriceTask = Task {
+            let service: CommunityPriceService
             do {
-                let service = try CommunityReportFixture.makeService()
-                let summaries = try await fetchCommunityEthanolSummaries(
-                    keys: keys,
-                    service: service
-                )
-                guard Task.isCancelled == false else { return }
-                await MainActor.run {
-                    communityEthanolSummaries = summaries
-                    communityEthanolSyncMessage = nil
-                    // Matches refreshCommunityPricePreviews' own post-fetch republish — without
-                    // this, a fresh ethanol reading would sit in communityEthanolSummaries but
-                    // never reach the widget snapshot until some unrelated event (e.g. a price
-                    // refresh) happened to publish next.
-                    publishNearbyWidgetSnapshot()
-                }
+                service = try CommunityReportFixture.makeService()
             } catch {
                 guard Task.isCancelled == false else { return }
                 await MainActor.run {
+                    communityPriceSummaries = [:]
                     communityEthanolSummaries = [:]
-                    communityEthanolSyncMessage =
-                        "Community ethanol reports are temporarily unavailable."
+                    if let serviceError = error as? CommunityPriceServiceError, case .notConfigured = serviceError {
+                        communityPriceSyncMessage = "Community prices are not available right now."
+                    } else {
+                        communityPriceSyncMessage = "Community prices are temporarily unavailable. Local prices are still shown."
+                    }
+                    communityEthanolSyncMessage = "Community ethanol reports are temporarily unavailable."
                 }
+                return
+            }
+            let result = await service.fetchCommunityLatest(keys: keys)
+            guard Task.isCancelled == false else { return }
+            await MainActor.run {
+                communityPriceSummaries = CommunitySummaryMerge.merged(previous: communityPriceSummaries, outcomes: result.prices, keys: keys)
+                communityEthanolSummaries = CommunitySummaryMerge.merged(previous: communityEthanolSummaries, outcomes: result.ethanol, keys: keys)
+                communityPriceSyncMessage = result.allPricesFailed
+                    ? "Community prices are temporarily unavailable. Local prices are still shown." : nil
+                communityEthanolSyncMessage = result.allEthanolFailed
+                    ? "Community ethanol reports are temporarily unavailable." : nil
+                publishNearbyWidgetSnapshot()
             }
         }
     }
 
-    private func fetchCommunitySummaries(
-        keys: Set<String>,
-        service: CommunityPriceService
-    ) async throws -> [String: CommunityPriceSummary] {
-        try await withThrowingTaskGroup(of: (String, CommunityPriceSummary?).self) { group in
-            for key in keys {
-                group.addTask {
-                    let summary = try await service.fetchLatestPrice(forNormalizedStationKey: key)
-                    return (key, summary)
-                }
-            }
-
-            var summaries: [String: CommunityPriceSummary] = [:]
-            for try await (key, summary) in group {
-                if let summary {
-                    summaries[key] = summary
-                }
-            }
-            return summaries
-        }
-    }
-
-    private func fetchCommunityEthanolSummaries(
-        keys: Set<String>,
-        service: CommunityPriceService
-    ) async throws -> [String: CommunityEthanolSummary] {
-        try await withThrowingTaskGroup(of: (String, CommunityEthanolSummary?).self) { group in
-            for key in keys {
-                group.addTask {
-                    let summary = try await service.fetchLatestEthanolReport(
-                        forNormalizedStationKey: key
-                    )
-                    return (key, summary)
-                }
-            }
-
-            var summaries: [String: CommunityEthanolSummary] = [:]
-            for try await (key, summary) in group {
-                if let summary {
-                    summaries[key] = summary
-                }
-            }
-            return summaries
-        }
+    /// Ethanol and price are read together (see refreshCommunityPricePreviews()).
+    private func refreshCommunityEthanolPreviews() {
+        refreshCommunityPricePreviews()
     }
 
     private func directionsMessage(for station: FuelStation) -> String? {
@@ -3645,7 +3577,9 @@ struct StationsView: View {
             do {
                 let service = try CommunityReportFixture.makeService()
                 let normalizedKey = normalizedStationKey(for: context)
-                let communityStation = try await service.upsertCommunityStation(
+                // 85Blends 2.4.2 — resolved through the shared identity resolver when the backend has it (else the
+                // existing look-up-then-insert by key); the report is filed under this key's own record.
+                let communityStationID = try await service.resolveStationRecordID(
                     normalizedStationKey: normalizedKey,
                     name: context.stationName,
                     streetAddress: context.optionalAddress,
@@ -3653,12 +3587,13 @@ struct StationsView: View {
                     state: context.optionalState,
                     zip: context.optionalZipCode,
                     latitude: context.latitude,
-                    longitude: context.longitude
+                    longitude: context.longitude,
+                    catalogueID: context.catalogueID
                 )
 
                 let report = try await service.submitPriceReport(
                     normalizedStationKey: normalizedKey,
-                    stationID: communityStation.id,
+                    stationID: communityStationID,
                     price: roundedLocalPrice,
                     reportedAt: .now,
                     notes: trimmedNote.isEmpty ? nil : trimmedNote,
@@ -3788,7 +3723,9 @@ struct StationsView: View {
             do {
                 let service = try CommunityReportFixture.makeService()
                 let normalizedKey = normalizedStationKey(for: context)
-                let communityStation = try await service.upsertCommunityStation(
+                // 85Blends 2.4.2 — resolved through the shared identity resolver when the backend has it (else the
+                // existing look-up-then-insert by key); the report is filed under this key's own record.
+                let communityStationID = try await service.resolveStationRecordID(
                     normalizedStationKey: normalizedKey,
                     name: context.stationName,
                     streetAddress: context.optionalAddress,
@@ -3796,12 +3733,13 @@ struct StationsView: View {
                     state: context.optionalState,
                     zip: context.optionalZipCode,
                     latitude: context.latitude,
-                    longitude: context.longitude
+                    longitude: context.longitude,
+                    catalogueID: context.catalogueID
                 )
 
                 let report = try await service.submitEthanolReport(
                     normalizedStationKey: normalizedKey,
-                    stationID: communityStation.id,
+                    stationID: communityStationID,
                     ethanolPercentage: percentage,
                     reportedAt: .now,
                     notes: trimmedNote.isEmpty ? nil : trimmedNote,
@@ -5093,6 +5031,9 @@ private struct StationPriceUpdateContext: Identifiable {
     let zipCode: String
     let latitude: Double?
     let longitude: Double?
+    /// 85Blends 2.4.2 — the catalogue (NLR) id of a live result, sent to the identity resolver only when positive
+    /// (CommunityStationExternalID). nil for saved and post-navigation stations, which don't carry one.
+    var catalogueID: Int? = nil
     let presentationMode: StationPriceUpdatePresentationMode
     /// Read-only context shown (never prefilled into the editable field) by the compact
     /// `.postNavigation` layout only — see StationPriceUpdateSheet.compactReportContent. `nil`
@@ -5147,7 +5088,7 @@ private struct StationPriceUpdateContext: Identifiable {
     }
 
     static func live(_ station: LiveFuelStation) -> StationPriceUpdateContext {
-        StationPriceUpdateContext(
+        var context = StationPriceUpdateContext(
             station: nil,
             stationName: station.name,
             address: station.address,
@@ -5157,6 +5098,8 @@ private struct StationPriceUpdateContext: Identifiable {
             latitude: station.latitude == 0 ? nil : station.latitude,
             longitude: station.longitude == 0 ? nil : station.longitude
         )
+        context.catalogueID = station.nlrID
+        return context
     }
 
     /// 85Blends 2.4.0 — built directly from a persisted PendingPriceContribution's own scalar

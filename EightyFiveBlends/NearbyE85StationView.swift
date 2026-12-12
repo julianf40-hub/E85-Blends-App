@@ -34,9 +34,7 @@ struct NearbyE85StationView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Get directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
-                    let destination = MapsRoutingDestination(
-                        name: station.name, streetAddress: station.address, city: "", state: "", zip: "",
-                        latitude: station.latitude, longitude: station.longitude)
+                    let destination = NearbyE85WidgetRouting.mapsDestination(for: station)
                     directionsError = MapsRoutingHelper.openDirections(to: destination)
                     if directionsError == nil {
                         // Price-prompt data-quality fix — `station` here is a NearbyE85Station

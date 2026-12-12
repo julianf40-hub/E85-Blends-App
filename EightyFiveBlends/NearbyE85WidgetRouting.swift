@@ -36,14 +36,24 @@ enum NearbyE85WidgetRouting {
             guard isAuthorized, let snapshot, let station = snapshot.stations.first(where: { $0.id == stationID }) else {
                 return .switchToStations
             }
-            let mapsDestination = MapsRoutingDestination(
-                name: station.name, streetAddress: station.address, city: "", state: "", zip: "",
-                latitude: station.latitude, longitude: station.longitude)
+            let mapsDestination = mapsDestination(for: station)
             guard mapsDestination.coordinate != nil || mapsDestination.addressQuery != nil else {
                 return .showStationDetail(station, snapshot)
             }
             return .openDirections(mapsDestination)
         }
+    }
+
+    /// 85Blends 2.4.2 — directions (and the post-navigation price prompt's station identity) for a widget station. Uses the
+    /// separate street/city/state/ZIP when the snapshot carries them, so the key built from it is the same address key
+    /// Stations uses. A pre-2.4.2 snapshot without them keeps the previous shape (joined string as the street).
+    static func mapsDestination(for station: NearbyE85Station) -> MapsRoutingDestination {
+        if let parts = station.addressParts {
+            return MapsRoutingDestination(name: station.name, streetAddress: parts.street, city: parts.city, state: parts.state,
+                                          zip: parts.zip, latitude: station.latitude, longitude: station.longitude)
+        }
+        return MapsRoutingDestination(name: station.name, streetAddress: station.address, city: "", state: "", zip: "",
+                                      latitude: station.latitude, longitude: station.longitude)
     }
 }
 

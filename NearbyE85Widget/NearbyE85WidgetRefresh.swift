@@ -263,7 +263,8 @@ final class NearbyE85WidgetRefreshCoordinator {
             let distance = userLocation.distance(from: CLLocation(latitude: lat, longitude: lon)) / 1_609.344
             return NearbyE85Station(id: key, name: result.name,
                                    address: [result.address, result.city, result.state, result.zip].filter { !$0.isEmpty }.joined(separator: ", "),
-                                   latitude: lat, longitude: lon, distanceMiles: distance, price: price, ethanol: ethanol)
+                                   latitude: lat, longitude: lon, distanceMiles: distance, price: price, ethanol: ethanol,
+                                   addressParts: .make(street: result.address, city: result.city, state: result.state, zip: result.zip))
         }
         return .make(stations: stations, radiusMiles: radiusMiles, updatedAt: fetchedAt, locationAt: fix.timestamp,
                      userLatitude: fix.latitude, userLongitude: fix.longitude, sourceFetchedAt: sourceFetchedAt)

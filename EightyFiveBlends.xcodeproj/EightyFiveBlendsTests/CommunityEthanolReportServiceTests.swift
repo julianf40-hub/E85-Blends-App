@@ -125,7 +125,7 @@ struct CommunityEthanolReportServiceTests {
                 let query = Dictionary(uniqueKeysWithValues: queryItems.map { ($0.name, $0.value ?? "") })
                 #expect(request.httpMethod == "GET")
                 #expect(query["station_id"] == "eq.\(stationID.uuidString)")
-                #expect(query["order"] == "reported_at.desc,created_at.desc")
+                #expect(query["order"] == "reported_at.desc,created_at.desc,id.desc")
                 #expect(query["limit"] == "1")
                 #expect(query["select"]?.contains("ethanol_percentage") == true)
                 let object = String(

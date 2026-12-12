@@ -147,6 +147,26 @@ nonisolated struct NearbyE85Station: Codable, Equatable, Identifiable, Sendable 
     // snapshot with no "ethanol" key still decodes (Codable synthesizes decodeIfPresent for an
     // Optional stored property regardless of the default value).
     var ethanol: NearbyE85Ethanol? = nil
+    /// 85Blends 2.4.2 — the catalogue's separate street, city, state and ZIP. `address` stays the joined display string;
+    /// directions and the post-navigation price prompt use these parts, so a widget deep link never turns the joined string
+    /// into a street (which produced coordinate-key duplicate community stations). Optional: snapshots written before 2.4.2
+    /// decode with nil and keep their previous behavior.
+    var addressParts: NearbyE85AddressParts? = nil
+}
+
+nonisolated struct NearbyE85AddressParts: Codable, Equatable, Sendable {
+    let street: String
+    let city: String
+    let state: String
+    let zip: String
+
+    /// nil when every part is blank: there is nothing structured to carry.
+    static func make(street: String, city: String, state: String, zip: String) -> Self? {
+        let parts = Self(street: street, city: city, state: state, zip: zip)
+        return [street, city, state, zip].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ? nil : parts
+    }
+
+    var isWellFormed: Bool { street.count <= 512 && city.count <= 256 && state.count <= 64 && zip.count <= 32 }
 }
 
 nonisolated struct NearbyE85Snapshot: Codable, Equatable, Sendable {
@@ -219,6 +239,7 @@ nonisolated struct NearbyE85Snapshot: Codable, Equatable, Sendable {
         return stations.allSatisfy { station in
             !station.id.isEmpty && station.id.count <= 1024 && !station.name.isEmpty && station.name.count <= 256 &&
             station.address.count <= 1024 &&
+            (station.addressParts?.isWellFormed ?? true) &&
             StationDataValidation.isValidCoordinate(latitude: station.latitude, longitude: station.longitude) &&
             station.distanceMiles.isFinite && station.distanceMiles >= 0 && station.distanceMiles <= radiusMiles &&
             (station.price.map { price in
