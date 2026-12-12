@@ -3543,6 +3543,7 @@ struct StationsView: View {
     }
 
     private func savePriceUpdate(for context: StationPriceUpdateContext, reportToCommunity: Bool) {
+        if reportToCommunity, CommunityReportRestriction.shared.isRestricted() { return }
         if reportToCommunity, isSubmittingCommunityPrice {
             return
         }
@@ -3637,12 +3638,8 @@ struct StationsView: View {
                 print("Community price report failed:", error)
 #endif
                 analyticsFailureCategory = AnalyticsFailureCategory.category(for: error)
-                if let serviceError = error as? CommunityPriceServiceError,
-                   case .notConfigured = serviceError {
-                    failureMessage = "Price saved locally. Community reporting is not available right now."
-                } else {
-                    failureMessage = "Price saved on this device, but the community report didn't go through. Tap Report E85 Price to try again."
-                }
+                await CommunityReportRestriction.shared.record(error)
+                failureMessage = CommunityReportFailureMessage.message(for: error, surface: .stationsPrice)
             }
 
             await MainActor.run {
@@ -3720,6 +3717,7 @@ struct StationsView: View {
 
     private func attemptSubmitEthanolReport(for context: StationPriceUpdateContext) {
         guard isSubmittingCommunityEthanol == false else { return }
+        guard CommunityReportRestriction.shared.isRestricted() == false else { return }
 
         guard let percentage = CommunityEthanolValidation.parseValidPercentage(from: ethanolInput) else {
             ethanolValidationMessage = "Enter an ethanol percentage between 0 and 100."
@@ -3740,6 +3738,7 @@ struct StationsView: View {
         percentage: Double
     ) {
         guard isSubmittingCommunityEthanol == false else { return }
+        guard CommunityReportRestriction.shared.isRestricted() == false else { return }
         guard context.canReportToCommunity else {
             infoMessage = "This station doesn't have enough location information to report an ethanol percentage yet."
             return
@@ -3782,12 +3781,8 @@ struct StationsView: View {
 #if DEBUG
                 print("Community ethanol report failed:", error)
 #endif
-                if let serviceError = error as? CommunityPriceServiceError,
-                   case .notConfigured = serviceError {
-                    failureMessage = "Community ethanol reporting is not available right now."
-                } else {
-                    failureMessage = "The ethanol report didn't go through. Your entry is still here — tap Report Ethanol % to try again."
-                }
+                await CommunityReportRestriction.shared.record(error)
+                failureMessage = CommunityReportFailureMessage.message(for: error, surface: .stationsEthanol)
             }
 
             await MainActor.run {
@@ -5210,6 +5205,21 @@ private struct StationPriceUpdateSheet: View {
     @Binding var ethanolInput: String
     @Binding var ethanolValidationMessage: String?
     let isSubmittingCommunityEthanol: Bool
+
+    /// 85Blends 2.4.2 (SEC-2) — true only while a refusal with a valid retry time is in force (never for other failures).
+    private var restriction: CommunityReportRestriction { .shared }
+    private var reportingPaused: Bool { restriction.isRestricted() }
+
+    @ViewBuilder
+    private var pausedCaption: some View {
+        if reportingPaused, let until = restriction.until {
+            Text(CommunityReportFailureMessage.pausedCaption(until: until))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppTheme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("community-report-paused-caption")
+        }
+    }
     let canReportEthanol: Bool
     let submitEthanolAction: () -> Void
     /// 2.4.0 Stations readability pass — one typed FocusState for every text-entry field in
@@ -5366,7 +5376,8 @@ private struct StationPriceUpdateSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .disabled(isSubmittingCommunityPrice || isSubmittingCommunityEthanol)
+                            .disabled(isSubmittingCommunityPrice || isSubmittingCommunityEthanol || reportingPaused)
+                            pausedCaption
 
                             // 85Blends 2.4.2 — a failed community report keeps the sheet open with
                             // the entered price, so tapping Report E85 Price again retries it.
@@ -5491,7 +5502,8 @@ private struct StationPriceUpdateSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
-            .disabled(isSubmittingCommunityPrice)
+            .disabled(isSubmittingCommunityPrice || reportingPaused)
+            pausedCaption
 
             if let remoteReportFailureMessage {
                 Text(remoteReportFailureMessage)
@@ -5575,7 +5587,8 @@ private struct StationPriceUpdateSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(isSubmittingCommunityEthanol || isSubmittingCommunityPrice)
+                .disabled(isSubmittingCommunityEthanol || isSubmittingCommunityPrice || reportingPaused)
+                pausedCaption
             } else {
                 Text("This station doesn't have enough location information for community ethanol reporting yet.")
                     .font(.caption)

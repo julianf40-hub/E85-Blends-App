@@ -129,6 +129,8 @@ enum AnalyticsFailureCategory {
         case .requestFailed: return "request_failed"
         case .invalidResponse: return "invalid_response"
         case .stationLookupFailed: return "station_lookup_failed"
+        case .rateLimited: return "rate_limited"
+        case .reportingUnavailable: return "reporting_unavailable"
         }
     }
 }

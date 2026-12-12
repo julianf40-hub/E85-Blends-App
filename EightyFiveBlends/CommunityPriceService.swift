@@ -13,6 +13,10 @@ enum CommunityPriceServiceError: LocalizedError {
     case requestFailed(statusCode: Int, message: String)
     case invalidResponse
     case stationLookupFailed
+    /// 85Blends 2.4.2 (SEC-2) — a community WRITE was refused by a rate limit or the emergency shutoff
+    /// (see CommunityReportRefusal). `retryAfter` is only ever a valid `Retry-After` from the server.
+    case rateLimited(retryAfter: Date?)
+    case reportingUnavailable(retryAfter: Date?)
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +30,10 @@ enum CommunityPriceServiceError: LocalizedError {
             return "Community price sync returned an unexpected response."
         case .stationLookupFailed:
             return "Community station lookup failed."
+        case .rateLimited:
+            return "Community reporting limit reached."
+        case .reportingUnavailable:
+            return "Community reporting is temporarily unavailable."
         }
     }
 }
@@ -675,6 +683,18 @@ struct CommunityPriceService {
         let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw CommunityPriceServiceError.invalidResponse
+        }
+
+        // 85Blends 2.4.2 (SEC-2) — a refused WRITE is its own error (one request, no retry). Reads and every
+        // non-refusal status continue exactly as before.
+        if method == "POST", (200...299).contains(httpResponse.statusCode) == false,
+           let refusal = CommunityReportRefusal.classify(
+               statusCode: httpResponse.statusCode, body: data,
+               retryAfterHeader: httpResponse.value(forHTTPHeaderField: "Retry-After")) {
+            switch refusal {
+            case .rateLimited(let retryAfter): throw CommunityPriceServiceError.rateLimited(retryAfter: retryAfter)
+            case .unavailable(let retryAfter): throw CommunityPriceServiceError.reportingUnavailable(retryAfter: retryAfter)
+            }
         }
 
         #if DEBUG

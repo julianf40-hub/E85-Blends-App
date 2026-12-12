@@ -26,6 +26,8 @@ struct FuelLogView: View {
     @State private var entryPendingDeletion: FuelLogEntry?
     @State private var communityReportContext: FuelLogCommunityReportContext?
     @State private var communityReportMessage: String?
+    /// 85Blends 2.4.2 (SEC-2) — a failed report keeps the Report sheet open with this inline message so the user can retry by hand.
+    @State private var communityReportFailure: String?
     @State private var isSubmittingCommunityPrice = false
     @State private var saveErrorMessage: String?
 
@@ -201,8 +203,9 @@ struct FuelLogView: View {
             FuelLogCommunityReportSheet(
                 context: context,
                 isSubmitting: isSubmittingCommunityPrice,
+                failureMessage: communityReportFailure,
                 reportAction: { submitCommunityPriceReport(for: context) },
-                cancelAction: { communityReportContext = nil }
+                cancelAction: { communityReportContext = nil; communityReportFailure = nil }
             )
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
@@ -380,6 +383,8 @@ struct FuelLogView: View {
 
     private func submitCommunityPriceReport(for context: FuelLogCommunityReportContext) {
         guard isSubmittingCommunityPrice == false else { return }
+        guard CommunityReportRestriction.shared.isRestricted() == false else { return }
+        communityReportFailure = nil
 
         // Community Station Identity Foundation: FuelLogSaveOutcome.shouldOfferCommunityPriceReport
         // (FuelLogStore.swift) only checks that a station name, price, and gallons were entered —
@@ -436,18 +441,21 @@ struct FuelLogView: View {
                 )
 
                 await MainActor.run {
+                    communityReportFailure = nil
                     communityReportContext = nil
                     communityReportMessage = thankYouCommunityReportMessage
                     AppHaptics.success()
                 }
             } catch {
+                await CommunityReportRestriction.shared.record(error)
                 await MainActor.run {
-                    communityReportContext = nil
-                    if let serviceError = error as? CommunityPriceServiceError,
-                       case .notConfigured = serviceError {
-                        communityReportMessage = "Community price reporting is not available right now. Your fill-up was saved locally."
+                    // 85Blends 2.4.2 (SEC-2) — the sheet stays open with the reason, so the user can try again by hand.
+                    // (Not configured is not retryable, so that one still closes the sheet and says so.)
+                    if let serviceError = error as? CommunityPriceServiceError, case .notConfigured = serviceError {
+                        communityReportContext = nil
+                        communityReportMessage = CommunityReportFailureMessage.message(for: error, surface: .fuelLog)
                     } else {
-                        communityReportMessage = "Couldn’t reach community price reporting. Your fill-up was saved locally."
+                        communityReportFailure = CommunityReportFailureMessage.message(for: error, surface: .fuelLog)
                     }
                 }
             }
@@ -764,8 +772,12 @@ private struct FuelLogCommunityReportContext: Identifiable {
 private struct FuelLogCommunityReportSheet: View {
     let context: FuelLogCommunityReportContext
     let isSubmitting: Bool
+    let failureMessage: String?
     let reportAction: () -> Void
     let cancelAction: () -> Void
+
+    private var restriction: CommunityReportRestriction { .shared }
+    private var reportingPaused: Bool { restriction.isRestricted() }
 
     var body: some View {
         NavigationStack {
@@ -794,6 +806,18 @@ private struct FuelLogCommunityReportSheet: View {
                             .stroke(AppTheme.Colors.border, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                    if let failureMessage {
+                        Text(failureMessage)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color(red: 0.98, green: 0.54, blue: 0.54))
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let until = restriction.until, reportingPaused {
+                        Text(CommunityReportFailureMessage.pausedCaption(until: until))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AppTheme.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(16)
             }
@@ -817,7 +841,7 @@ private struct FuelLogCommunityReportSheet: View {
                                 .foregroundStyle(AppTheme.Colors.accentGreen)
                         }
                     }
-                    .disabled(isSubmitting)
+                    .disabled(isSubmitting || reportingPaused)
                 }
             }
         }
