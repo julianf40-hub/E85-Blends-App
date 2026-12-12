@@ -48,3 +48,24 @@ enum ClearSearchOutcome: Equatable {
     /// a test pins it so a future outcome cannot quietly add one.
     var requestsLocationPermissionOrAlerts: Bool { false }
 }
+
+/// 85Blends 2.4.2 Phase 3C — whether a change of location authorization should raise "Location Access Denied" on
+/// Stations.
+///
+/// Stations stays mounted inside the TabView, so its authorization `onChange` also sees denials that happen elsewhere:
+/// the permission prompt raised by Pump, onboarding, Automatic Pump Detection or a fuel log, or a change made in the
+/// Settings app. Previously every such change armed the alert, and it appeared the next time the driver passively
+/// returned to Stations. The alert now only answers an explicit Stations request that is still waiting (Find Nearby,
+/// the header refresh or pull-to-refresh waiting on a fix, or My Location waiting on its fix). The explicit controls'
+/// own immediate denied alert (searchNearbyStations()) is unchanged. Pure.
+enum StationsLocationDeniedAlertPolicy {
+    static func presentsAlert(afterChangeTo authorization: ClearSearchOutcome.Authorization,
+                              explicitNearbySearchPending: Bool, myLocationPending: Bool) -> Bool {
+        switch authorization {
+        case .denied, .restricted:
+            return explicitNearbySearchPending || myLocationPending
+        case .notDetermined, .authorized:
+            return false
+        }
+    }
+}

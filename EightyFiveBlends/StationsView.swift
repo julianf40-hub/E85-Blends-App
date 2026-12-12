@@ -2831,8 +2831,17 @@ struct StationsView: View {
     private func handleAuthorizationStatusChange(_ status: CLAuthorizationStatus) {
         guard status == .denied || status == .restricted else { return }
 
+        // Phase 3C — only an explicit Stations request still waiting on location may alert; a denial made elsewhere
+        // (another tab's prompt, the Settings app) no longer arms an alert that appears on a later passive visit.
+        let presentsAlert = StationsLocationDeniedAlertPolicy.presentsAlert(
+            afterChangeTo: .init(status),
+            explicitNearbySearchPending: pendingLiveSearchReason == .manualNearby,
+            myLocationPending: awaitingMyLocationFix)
         pendingLiveSearchReason = nil
-        locationDeniedAlert = true
+        awaitingMyLocationFix = false
+        if presentsAlert {
+            locationDeniedAlert = true
+        }
 
         // Cross-launch cache (2.3.2, PR #54, section 42) — a provisional disk-restored preview
         // must not keep presenting as "nearby"/"current" once location authorization is no
