@@ -130,7 +130,7 @@ struct InternalWindowSample: Codable, Equatable {
 struct InternalScreenSample: Codable, Equatable {
     var kind = "screen"
     var screen: String
-    var presentation: String                 // "primary-window" (a tab screen) or "sheet"
+    var presentation: String                 // "primary-window" (a tab screen), "sheet" or "full-window"
     var windowWidth: Double
     var windowHeight: Double
     var screenWidth: Double                  // this screen's own laid-out size (inside its safe area)
@@ -212,6 +212,7 @@ nonisolated struct InternalScreenGeometry: Equatable, Sendable {
 private struct InternalLayoutScreenModifier: ViewModifier {
     let screen: String
     let sheet: Bool
+    let fullWindow: Bool
 
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
@@ -241,7 +242,7 @@ private struct InternalLayoutScreenModifier: ViewModifier {
         let window = InternalWindowReader.window?.bounds.size ?? .zero
         let containers = InternalLayoutRecorder.shared.values(for: screen)
         let sample = InternalScreenSample(
-            screen: screen, presentation: sheet ? "sheet" : "primary-window",
+            screen: screen, presentation: fullWindow ? "full-window" : (sheet ? "sheet" : "primary-window"),
             windowWidth: Double(window.width), windowHeight: Double(window.height),
             screenWidth: Double(geometry.size.width).rounded1(), screenHeight: Double(geometry.size.height).rounded1(),
             screenSafeArea: InternalLayoutInsets(geometry.safeArea),
@@ -261,8 +262,8 @@ private struct InternalLayoutScreenModifier: ViewModifier {
 
 extension View {
     /// INTERNAL_BUILD only: labels this screen for the layout diagnostics (an inlined no-op in Debug and Release).
-    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false) -> some View {
-        modifier(InternalLayoutScreenModifier(screen: screen, sheet: sheet))
+    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false, fullWindow: Bool = false) -> some View {
+        modifier(InternalLayoutScreenModifier(screen: screen, sheet: sheet, fullWindow: fullWindow))
     }
 }
 
@@ -314,7 +315,7 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
                     Text("screen \(fmt(s.screenWidth))×\(fmt(s.screenHeight)) @\(fmt(s.scale))x H=\(s.horizontalSizeClass) V=\(s.verticalSizeClass) \(s.dynamicType)")
                     ForEach(board.screens.keys.sorted(), id: \.self) { key in
                         if let r = board.screens[key] {
-                            Text("\(r.screen)[\(r.presentation == "sheet" ? "sheet" : "win")] \(fmt(r.screenWidth))×\(fmt(r.screenHeight)) safe \(r.screenSafeArea.compact) cols=\(r.columnsProposedWidth.map(fmt) ?? "–") \(r.columnsLayout ?? "–") rd=\(r.readableProposedWidth.map(fmt) ?? "–")")
+                            Text("\(r.screen)[\(r.presentation == "sheet" ? "sheet" : (r.presentation == "full-window" ? "full" : "win"))] \(fmt(r.screenWidth))×\(fmt(r.screenHeight)) safe \(r.screenSafeArea.compact) cols=\(r.columnsProposedWidth.map(fmt) ?? "–") \(r.columnsLayout ?? "–") rd=\(r.readableProposedWidth.map(fmt) ?? "–")")
                         }
                     }
                     Text("tap: hide").foregroundStyle(.secondary)

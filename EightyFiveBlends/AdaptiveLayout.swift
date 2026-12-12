@@ -104,18 +104,18 @@ enum AdaptiveLayoutPolicy {
             == .expanded
     }
 
-    /// The width to give the At the Pump sheet on a window of `windowWidth`, or nil to keep the system's own sizing.
-    /// A wider sheet is requested only when it gives the Pump's columns at least the two-column threshold for this
-    /// text size (inside its 16 pt padding), so the Pump never becomes a wide sheet that still shows one column, and
-    /// a phone-width window always keeps the existing presentation. The sheet keeps `sheetSideMargin` from each window
-    /// edge and is never wider than `maximumPumpSheetWidth`.
-    static let maximumPumpSheetWidth: CGFloat = 960
-    static let pumpSheetSideMargin: CGFloat = 24
+    /// How At the Pump is presented. On an iPhone-idiom device a `.sheet` ignores `presentationSizing` (Phase 4 finding:
+    /// the physical Duo gave a 653 pt sheet, 621 pt of content, when 903 pt was requested), so a sheet can never be made
+    /// wider than the system's own landscape width. When the width the Pump would have as a full-window cover reaches the
+    /// two-column threshold for this text size (inside its 16 pt padding) it is presented as a `fullScreenCover`;
+    /// otherwise, and always for a folded or phone-width window, it stays the existing sheet. `availableWidth` is the
+    /// presenting screen's width inside the safe area (what the full-window cover's content will get).
+    enum PumpPresentationStyle: Equatable, Sendable { case sheet, fullWindow }
 
-    static func pumpSheetWidth(windowWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> CGFloat? {
-        guard windowWidth.isFinite, let threshold = twoColumnThreshold(for: dynamicTypeSize) else { return nil }
-        let width = min(windowWidth - pumpSheetSideMargin * 2, maximumPumpSheetWidth)
-        return width - 32 >= threshold ? width : nil
+    static func pumpPresentation(availableWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> PumpPresentationStyle {
+        guard availableWidth.isFinite, availableWidth > 0 else { return .sheet }
+        return layoutClass(forContentWidth: availableWidth - 32, dynamicTypeSize: dynamicTypeSize) == .expanded
+            ? .fullWindow : .sheet
     }
 
     /// The width of each column, and the leading inset that centres both, for an expanded layout.
@@ -254,37 +254,6 @@ extension View {
     }
 }
 
-// MARK: - At the Pump sheet width (Phase 3C)
-
-/// Sizes the At the Pump sheet. On a window wide enough for the Pump's two columns (see
-/// `AdaptiveLayoutPolicy.pumpSheetWidth`) the sheet is given that width with the system's page height; otherwise it is
-/// exactly the system's automatic sizing, so phone-width windows keep their existing presentation. Only the sheet's size
-/// changes: it is the same `.sheet` presentation, so a fold or unfold while it is open resizes it in place and keeps
-/// every entered value.
-@available(iOS 18.0, *)
-struct AdaptivePumpSheetSizing: PresentationSizing {
-    var width: CGFloat?
-
-    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
-        guard let width else { return AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context) }
-        let page = PagePresentationSizing.page.proposedSize(for: root, context: context)
-        return ProposedViewSize(width: width, height: page.height)
-    }
-}
-
-extension View {
-    /// Applies `AdaptivePumpSheetSizing` for a presenting window of `windowWidth` (iOS 18+; unchanged before).
-    @ViewBuilder
-    func adaptivePumpSheetSizing(windowWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> some View {
-        if #available(iOS 18.0, *) {
-            presentationSizing(AdaptivePumpSheetSizing(
-                width: AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: windowWidth, dynamicTypeSize: dynamicTypeSize)))
-        } else {
-            self
-        }
-    }
-}
-
 // MARK: - Wrapping row (Phase 3C)
 
 /// Places its subviews left to right at their ideal size and starts a new row when the next one does not fit, so short
@@ -336,6 +305,6 @@ struct WrappingRowLayout: Layout {
 extension View {
     /// Layout diagnostics screen label: an inlined no-op outside INTERNAL_BUILD (see InternalLayoutDiagnostics.swift).
     @inline(__always)
-    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false) -> Self { self }
+    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false, fullWindow: Bool = false) -> Self { self }
 }
 #endif

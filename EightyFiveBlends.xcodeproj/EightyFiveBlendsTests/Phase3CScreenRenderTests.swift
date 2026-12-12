@@ -6,8 +6,8 @@
 //  in-memory data. SIMULATED: a hosted test window, not the device and not the iPhone Duo simulator.
 //  * Tab screens use the measured windows (folded 466 × 678, unfolded landscape 951 × 669) with 42 pt leading/trailing
 //    safe-area insets, which reproduce the device's measured AdaptiveColumns widths: 350 folded, 835 unfolded.
-//  * At the Pump is rendered at its sheet widths: 653 pt (the measured 621 pt of content, before) and 903 pt (the
-//    Phase 3C sheet width on a 951 pt window), plus 382 pt (folded, 350 pt of content).
+//  * At the Pump is rendered at its folded sheet (382 pt, 350 pt of content), the 653 pt sheet the physical Duo gave
+//    (621 pt of content, one column) and, from Phase 4, the full-window cover (951 pt window, 84 pt trailing safe area).
 //  No tab bar is drawn (screens are hosted directly), so heights are slightly taller than on the device.
 //
 //  Opt-in only: TEST_RUNNER_E85_PHASE3C_OUT=/some/folder xcodebuild test -only-testing:EightyFiveBlendsTests/Phase3CScreenRenderTests
@@ -28,6 +28,7 @@ struct Phase3CScreenRenderTests {
         let label: String
         let size: CGSize
         let sideInset: CGFloat
+        var trailingInset: CGFloat? = nil
     }
 
     static let folded = Geometry(label: "folded-350", size: CGSize(width: 466, height: 678), sideInset: 42)
@@ -35,7 +36,9 @@ struct Phase3CScreenRenderTests {
     static let foldedTall = Geometry(label: "folded-350-tall", size: CGSize(width: 466, height: 1_700), sideInset: 42)
     static let pumpFolded = Geometry(label: "sheet-350", size: CGSize(width: 382, height: 640), sideInset: 0)
     static let pumpBefore = Geometry(label: "sheet-621", size: CGSize(width: 653, height: 640), sideInset: 0)
-    static let pumpAfter = Geometry(label: "sheet-871", size: CGSize(width: 903, height: 640), sideInset: 0)
+    /// Phase 4: the full-window cover on the unfolded Duo: 951 × 669 window, 0 leading and 84 pt trailing safe area (as the
+    /// device diagnostics report), 835 pt of content.
+    static let pumpCover = Geometry(label: "cover-835", size: CGSize(width: 951, height: 669), sideInset: 0, trailingInset: 84)
 
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema([VehicleProfile.self, FuelLogEntry.self, MaintenanceReminder.self,
@@ -103,12 +106,12 @@ struct Phase3CScreenRenderTests {
         }
     }
 
-    @Test("At the Pump at its folded, Phase 3B and Phase 3C sheet widths")
+    @Test("At the Pump at its folded sheet, the measured 653 pt sheet and the Phase 4 full-window cover")
     func renderPump() throws {
         let container = try makeContainer()
         for dark in [false, true] {
             try render("at-the-pump", pump(container), container: container,
-                       geometries: [Self.pumpFolded, Self.pumpBefore, Self.pumpAfter], dark: dark)
+                       geometries: [Self.pumpFolded, Self.pumpBefore, Self.pumpCover], dark: dark)
         }
     }
 

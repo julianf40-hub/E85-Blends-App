@@ -59,7 +59,10 @@ struct CalculatorView: View {
     // Phase 3C — measured sizes for the adaptive arrangement and the At the Pump sheet width (see body).
     @State private var keyboardFreeScreenHeight: CGFloat?
     @State private var screenWidth: CGFloat = 0
-    @State private var windowWidth: CGFloat = 0
+    // Phase 4 — how At the Pump is presented: latched when it opens so a fold/unfold while it is open never swaps the
+    // presentation (which would recreate the Pump and lose its entered values).
+    @State private var pumpPresentationStyle: AdaptiveLayoutPolicy.PumpPresentationStyle = .sheet
+    @State private var pendingPumpFuelLogDraft: FuelLogDraft?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(StationLocationManager.self) private var locationManager
     @Environment(AutomaticPumpDetectionService.self) private var pumpDetectionService
@@ -264,12 +267,6 @@ struct CalculatorView: View {
                     .ignoresSafeArea(.keyboard)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { keyboardFreeScreenHeight = $0 }
             }
-            .background {
-                // The whole window, for the At the Pump sheet's width.
-                Color.clear
-                    .ignoresSafeArea()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
-            }
         }
         .background(AppTheme.Colors.charcoal.ignoresSafeArea())
         .keyboardDoneToolbar()
@@ -353,48 +350,15 @@ struct CalculatorView: View {
                 }
             }
         }
-        .sheet(isPresented: $isShowingPumpMode) {
-            AtThePumpView(
-                initialTankSizeGallons: doubleValue(from: tankSize),
-                initialCurrentFuelLevelPercent: doubleValue(from: currentLevel),
-                initialCurrentFuelEthanolPercent: doubleValue(from: currentFuelEthanol),
-                initialTargetEthanolPercent: doubleValue(from: targetFuelEthanol),
-                initialE85EthanolPercent: doubleValue(from: e85Ethanol),
-                initialGasEthanolPercent: doubleValue(from: gasEthanol),
-                initialE85Octane: doubleValue(from: e85Octane),
-                initialGasOctane: doubleValue(from: gasOctane),
-                activeVehicle: pumpModeActiveVehicle,
-                garageVehicles: allVehicles,
-                selectVehicleAction: { vehicle in
-                    do {
-                        try ActiveVehicleSwitch.activate(vehicle, among: allVehicles, modelContext: modelContext)
-                        AppHaptics.selection()
-                    } catch {
-                        #if DEBUG
-                        print("[85Blends] CalculatorView: switching the pump-mode vehicle failed:", error)
-                        #endif
-                    }
-                },
-                stationContext: pumpContextState,
-                locationAccessDenied: locationManager.authorizationDenied,
-                lastLoggedBlendPercent: lastLoggedBlendForActiveVehicle,
-                selectAmbiguousCandidateAction: { candidate in
-                    pumpContextState = .matched(candidate)
-                },
-                logFillUpAction: { updatedCalculation, enteredPrices in
-                    openPumpModeFuelLog(with: updatedCalculation, enteredPrices: enteredPrices)
-                },
-                closeAction: {
-                    // Bump the session token so a still-in-flight resolution from this
-                    // session is discarded on arrival rather than silently applying to a
-                    // now-closed sheet (Phase 8).
-                    pumpModeSessionToken += 1
-                    isShowingPumpMode = false
-                }
-            )
-            // Phase 3C — a wider sheet on a wide window so the Pump's two columns fit; unchanged elsewhere.
-            .layoutDiagnosticsScreen("at-the-pump", sheet: true)
-            .adaptivePumpSheetSizing(windowWidth: windowWidth, dynamicTypeSize: dynamicTypeSize)
+        .sheet(isPresented: pumpSheetBinding) {
+            pumpModeContent.layoutDiagnosticsScreen("at-the-pump", sheet: true)
+        }
+        // Phase 4 — on a wide, unfolded window the Pump is a full-window cover, because an iPhone-idiom sheet ignores
+        // `presentationSizing` and stayed 653 pt wide (one column) on the physical Duo.
+        .fullScreenCover(isPresented: pumpCoverBinding, onDismiss: presentPendingPumpFuelLog) {
+            pumpModeContent
+                .overlay(alignment: .topTrailing) { pumpCoverCloseButton }
+                .layoutDiagnosticsScreen("at-the-pump", fullWindow: true)
         }
         // CostCalculatorView doesn't self-wrap in a NavigationStack (it's normally pushed from
         // More's own stack), so a NavigationStack + explicit Done button is added here at the
@@ -428,7 +392,7 @@ struct CalculatorView: View {
                 }
                 autoPromptStation = nil
                 pumpModeSessionToken += 1
-                isShowingPumpMode = true
+                presentPumpMode()
             }
         } message: {
             Text("You're near \(autoPromptStation?.name ?? "a saved station"). Open pump mode for one-handed blend guidance?")
@@ -770,8 +734,93 @@ struct CalculatorView: View {
         } else {
             pumpContextState = .noMatch
         }
-        isShowingPumpMode = true
+        presentPumpMode()
         pumpDetectionService.pendingDetectedStation = nil
+    }
+
+    /// The At the Pump screen, identical in the sheet and the full-window cover.
+    @ViewBuilder
+    private var pumpModeContent: some View {
+            AtThePumpView(
+                initialTankSizeGallons: doubleValue(from: tankSize),
+                initialCurrentFuelLevelPercent: doubleValue(from: currentLevel),
+                initialCurrentFuelEthanolPercent: doubleValue(from: currentFuelEthanol),
+                initialTargetEthanolPercent: doubleValue(from: targetFuelEthanol),
+                initialE85EthanolPercent: doubleValue(from: e85Ethanol),
+                initialGasEthanolPercent: doubleValue(from: gasEthanol),
+                initialE85Octane: doubleValue(from: e85Octane),
+                initialGasOctane: doubleValue(from: gasOctane),
+                activeVehicle: pumpModeActiveVehicle,
+                garageVehicles: allVehicles,
+                selectVehicleAction: { vehicle in
+                    do {
+                        try ActiveVehicleSwitch.activate(vehicle, among: allVehicles, modelContext: modelContext)
+                        AppHaptics.selection()
+                    } catch {
+                        #if DEBUG
+                        print("[85Blends] CalculatorView: switching the pump-mode vehicle failed:", error)
+                        #endif
+                    }
+                },
+                stationContext: pumpContextState,
+                locationAccessDenied: locationManager.authorizationDenied,
+                lastLoggedBlendPercent: lastLoggedBlendForActiveVehicle,
+                selectAmbiguousCandidateAction: { candidate in
+                    pumpContextState = .matched(candidate)
+                },
+                logFillUpAction: { updatedCalculation, enteredPrices in
+                    openPumpModeFuelLog(with: updatedCalculation, enteredPrices: enteredPrices)
+                },
+                closeAction: { closePumpMode() }
+            )
+    }
+
+    private func closePumpMode() {
+        // Bump the session token so a still-in-flight resolution from this
+        // session is discarded on arrival rather than silently applying to a
+        // now-closed sheet (Phase 8).
+        pumpModeSessionToken += 1
+        isShowingPumpMode = false
+    }
+
+    /// A full-window cover has no swipe-down-to-dismiss, so it always shows a Close control (the inline Close at the end of
+    /// the scroll remains too).
+    private var pumpCoverCloseButton: some View {
+        Button { closePumpMode() } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.title2)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+        .padding(.trailing, 8)
+        .accessibilityLabel("Close At the Pump")
+    }
+
+    private var pumpSheetBinding: Binding<Bool> {
+        Binding(get: { isShowingPumpMode && pumpPresentationStyle == .sheet },
+                set: { if !$0 { isShowingPumpMode = false } })
+    }
+
+    private var pumpCoverBinding: Binding<Bool> {
+        Binding(get: { isShowingPumpMode && pumpPresentationStyle == .fullWindow },
+                set: { if !$0 { isShowingPumpMode = false } })
+    }
+
+    /// Opens At the Pump, choosing (once, here) between the sheet and the full-window cover for the screen's current width.
+    private func presentPumpMode() {
+        pumpPresentationStyle = AdaptiveLayoutPolicy.pumpPresentation(availableWidth: screenWidth, dynamicTypeSize: dynamicTypeSize)
+        presentPumpMode()
+    }
+
+    /// A fuel-log draft raised from a full-window Pump waits for the cover to finish dismissing before its sheet appears.
+    private func presentPendingPumpFuelLog() {
+        guard let draft = pendingPumpFuelLogDraft else { return }
+        pendingPumpFuelLogDraft = nil
+        calculatorFuelLogDraft = draft
     }
 
     private func openPumpMode() {
@@ -936,6 +985,12 @@ struct CalculatorView: View {
 
     private func openPumpModeFuelLog(with result: BlendCalculator.Result, enteredPrices: PumpModeFillUpPrices) {
         let draft = pumpModeFuelLogDraft(from: result, enteredPrices: enteredPrices)
+        if pumpPresentationStyle == .fullWindow {
+            // The fuel-log sheet appears once the full-window cover has finished dismissing (see presentPendingPumpFuelLog).
+            pendingPumpFuelLogDraft = draft
+            isShowingPumpMode = false
+            return
+        }
         isShowingPumpMode = false
 
         Task { @MainActor in

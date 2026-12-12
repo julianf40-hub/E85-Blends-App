@@ -41,32 +41,39 @@ struct Phase3CRefinementTests {
         #expect(AdaptiveLayoutPolicy.usesIndependentColumns(screenSize: size, dynamicTypeSize: type) == expected)
     }
 
-    // MARK: At the Pump sheet
+    // MARK: At the Pump presentation (Phase 4)
 
-    @Test("Pump sheet: a wider sheet only when it gives two columns; phone windows keep the system sizing")
-    func pumpSheetWidth() {
-        // Unfolded landscape Duo window.
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 951, dynamicTypeSize: .large) == 903)
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 951, dynamicTypeSize: .xxxLarge) == 903) // 871 ≥ 860
-        // Unfolded portrait (unverified on device), folded, phones: unchanged presentation.
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 669, dynamicTypeSize: .large) == nil)
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 466, dynamicTypeSize: .large) == nil)
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 402, dynamicTypeSize: .large) == nil)
-        // Accessibility sizes are single-column anyway: no wider sheet.
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 1_400, dynamicTypeSize: .accessibility1) == nil)
-        // Never a wide sheet that is still one column.
+    @Test("Pump: full-window cover only when it gives two columns; folded and phone-width windows keep the sheet")
+    func pumpPresentation() {
+        func style(_ width: CGFloat, _ type: DynamicTypeSize = .large) -> AdaptiveLayoutPolicy.PumpPresentationStyle {
+            AdaptiveLayoutPolicy.pumpPresentation(availableWidth: width, dynamicTypeSize: type)
+        }
+        // Unfolded Duo, landscape: 951 pt window, 84 pt trailing safe area → 867 pt screen → 835 pt of content.
+        #expect(style(867) == .fullWindow)
+        #expect(style(951) == .fullWindow)
+        // Folded (350 pt of content = 382 pt screen), the 469 pt window, unfolded portrait (unverified), phones: sheet.
+        for width in [CGFloat(382), 385, 402, 434, 466, 669] { #expect(style(width) == .sheet) }
+        // Unfolded portrait on the Duo (669 × 951 window): Calculator/Garage report a 637 pt screen, Stations/Reminders
+        // 669 pt. Pump content would be 605 / 637 pt, below the 700 pt breakpoint → the existing sheet, unchanged.
+        #expect(style(637) == .sheet)
+        #expect(style(669) == .sheet)
+        // Not measured yet (0), and non-finite: the sheet.
+        #expect(style(0) == .sheet)
+        #expect(style(.infinity) == .sheet)
+        // Accessibility sizes never use columns, so never a full-window cover.
+        #expect(style(1_400, .accessibility1) == .sheet)
+        // xxxLarge needs 860 pt of content: 867 pt is not enough.
+        #expect(style(867, .xxxLarge) == .sheet)
+        #expect(style(892, .xxxLarge) == .fullWindow)
+        // The 700 pt breakpoint is unchanged: exactly 700 pt of content (732 pt screen) is the edge.
+        #expect(style(732) == .fullWindow)
+        #expect(style(731) == .sheet)
+        // Never a full-window cover that is still one column.
         for width in stride(from: CGFloat(300), through: 1_400, by: 7) {
-            for type in [DynamicTypeSize.large, .xLarge, .xxxLarge] {
-                if let sheet = AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: width, dynamicTypeSize: type) {
-                    #expect(AdaptiveLayoutPolicy.layoutClass(forContentWidth: sheet - 32, dynamicTypeSize: type) == .expanded)
-                    #expect(sheet <= width - 48)
-                    #expect(sheet <= AdaptiveLayoutPolicy.maximumPumpSheetWidth)
-                }
+            for type in [DynamicTypeSize.large, .xLarge, .xxxLarge, .accessibility2] where style(width, type) == .fullWindow {
+                #expect(AdaptiveLayoutPolicy.layoutClass(forContentWidth: width - 32, dynamicTypeSize: type) == .expanded)
             }
         }
-        // The edge: 780 pt window → 732 pt sheet → exactly 700 pt of content.
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 780, dynamicTypeSize: .large) == 732)
-        #expect(AdaptiveLayoutPolicy.pumpSheetWidth(windowWidth: 779, dynamicTypeSize: .large) == nil)
     }
 
     // MARK: Stations
