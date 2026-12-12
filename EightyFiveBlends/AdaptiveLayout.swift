@@ -254,6 +254,30 @@ extension View {
     }
 }
 
+// MARK: - At the Pump presentation state (Phase 4B)
+
+/// The one place At the Pump's presentation is decided. `open` is the only way to show it, and it picks the style for
+/// the screen width at that moment; the style is then latched until `close`, so a fold, unfold or a second open request
+/// while it is showing never changes the presentation (which would recreate the Pump and lose its entered values).
+struct PumpPresentationState: Equatable, Sendable {
+    private(set) var isShowing = false
+    private(set) var style: AdaptiveLayoutPolicy.PumpPresentationStyle = .sheet
+
+    var showsSheet: Bool { isShowing && style == .sheet }
+    var showsCover: Bool { isShowing && style == .fullWindow }
+
+    /// Opens the Pump and returns the style in effect (the latched one if it is already showing).
+    @discardableResult
+    mutating func open(availableWidth: CGFloat, dynamicTypeSize: DynamicTypeSize) -> AdaptiveLayoutPolicy.PumpPresentationStyle {
+        guard !isShowing else { return style }
+        style = AdaptiveLayoutPolicy.pumpPresentation(availableWidth: availableWidth, dynamicTypeSize: dynamicTypeSize)
+        isShowing = true
+        return style
+    }
+
+    mutating func close() { isShowing = false }
+}
+
 // MARK: - Wrapping row (Phase 3C)
 
 /// Places its subviews left to right at their ideal size and starts a new row when the next one does not fit, so short
@@ -302,6 +326,10 @@ struct WrappingRowLayout: Layout {
 }
 
 #if !INTERNAL_BUILD
+@inline(__always)
+func recordPumpPresentationDecision(entryPoint: String, availableWidth: CGFloat, dynamicTypeSize: DynamicTypeSize,
+                                    chosen: AdaptiveLayoutPolicy.PumpPresentationStyle) {}
+
 extension View {
     /// Layout diagnostics screen label: an inlined no-op outside INTERNAL_BUILD (see InternalLayoutDiagnostics.swift).
     @inline(__always)

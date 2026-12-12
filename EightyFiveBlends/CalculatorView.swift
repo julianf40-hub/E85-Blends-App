@@ -61,7 +61,7 @@ struct CalculatorView: View {
     @State private var screenWidth: CGFloat = 0
     // Phase 4 — how At the Pump is presented: latched when it opens so a fold/unfold while it is open never swaps the
     // presentation (which would recreate the Pump and lose its entered values).
-    @State private var pumpPresentationStyle: AdaptiveLayoutPolicy.PumpPresentationStyle = .sheet
+    @State private var pumpPresentation = PumpPresentationState()
     @State private var pendingPumpFuelLogDraft: FuelLogDraft?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(StationLocationManager.self) private var locationManager
@@ -69,7 +69,9 @@ struct CalculatorView: View {
     @Environment(RecentLiveStationCache.self) private var recentLiveStationCache
     @Environment(\.scenePhase) private var scenePhase
     @State private var pumpModeStation: FuelStation?
-    @State private var isShowingPumpMode = false
+    /// Read-only on purpose: At the Pump can only be opened through `pumpPresentation.open(...)`, which chooses the
+    /// presentation style, so no entry point can show it without that decision (Phase 4B).
+    private var isShowingPumpMode: Bool { pumpPresentation.isShowing }
     // Visit-based, not permanent: reset whenever pumpModeStation clears (see
     // clearPumpModeStation()) so leaving the station's exit radius and returning later — even
     // within the same app session — makes the prompt eligible again. Renamed from
@@ -392,7 +394,7 @@ struct CalculatorView: View {
                 }
                 autoPromptStation = nil
                 pumpModeSessionToken += 1
-                presentPumpMode()
+                presentPumpMode(entryPoint: "auto-prompt")
             }
         } message: {
             Text("You're near \(autoPromptStation?.name ?? "a saved station"). Open pump mode for one-handed blend guidance?")
@@ -734,7 +736,7 @@ struct CalculatorView: View {
         } else {
             pumpContextState = .noMatch
         }
-        presentPumpMode()
+        presentPumpMode(entryPoint: "detected-station")
         pumpDetectionService.pendingDetectedStation = nil
     }
 
@@ -780,7 +782,7 @@ struct CalculatorView: View {
         // session is discarded on arrival rather than silently applying to a
         // now-closed sheet (Phase 8).
         pumpModeSessionToken += 1
-        isShowingPumpMode = false
+        pumpPresentation.close()
     }
 
     /// A full-window cover has no swipe-down-to-dismiss, so it always shows a Close control (the inline Close at the end of
@@ -801,19 +803,20 @@ struct CalculatorView: View {
     }
 
     private var pumpSheetBinding: Binding<Bool> {
-        Binding(get: { isShowingPumpMode && pumpPresentationStyle == .sheet },
-                set: { if !$0 { isShowingPumpMode = false } })
+        Binding(get: { pumpPresentation.showsSheet },
+                set: { if !$0 { pumpPresentation.close() } })
     }
 
     private var pumpCoverBinding: Binding<Bool> {
-        Binding(get: { isShowingPumpMode && pumpPresentationStyle == .fullWindow },
-                set: { if !$0 { isShowingPumpMode = false } })
+        Binding(get: { pumpPresentation.showsCover },
+                set: { if !$0 { pumpPresentation.close() } })
     }
 
     /// Opens At the Pump, choosing (once, here) between the sheet and the full-window cover for the screen's current width.
-    private func presentPumpMode() {
-        pumpPresentationStyle = AdaptiveLayoutPolicy.pumpPresentation(availableWidth: screenWidth, dynamicTypeSize: dynamicTypeSize)
-        presentPumpMode()
+    private func presentPumpMode(entryPoint: String) {
+        let style = pumpPresentation.open(availableWidth: screenWidth, dynamicTypeSize: dynamicTypeSize)
+        recordPumpPresentationDecision(entryPoint: entryPoint, availableWidth: screenWidth,
+                                       dynamicTypeSize: dynamicTypeSize, chosen: style)
     }
 
     /// A fuel-log draft raised from a full-window Pump waits for the cover to finish dismissing before its sheet appears.
@@ -837,7 +840,7 @@ struct CalculatorView: View {
         pumpModeSessionToken += 1
         let sessionToken = pumpModeSessionToken
         pumpContextState = .resolving
-        isShowingPumpMode = true
+        presentPumpMode(entryPoint: "pump-button")
 
         Task { @MainActor in
             await resolvePumpStationContext(sessionToken: sessionToken)
@@ -985,13 +988,13 @@ struct CalculatorView: View {
 
     private func openPumpModeFuelLog(with result: BlendCalculator.Result, enteredPrices: PumpModeFillUpPrices) {
         let draft = pumpModeFuelLogDraft(from: result, enteredPrices: enteredPrices)
-        if pumpPresentationStyle == .fullWindow {
+        if pumpPresentation.style == .fullWindow {
             // The fuel-log sheet appears once the full-window cover has finished dismissing (see presentPendingPumpFuelLog).
             pendingPumpFuelLogDraft = draft
-            isShowingPumpMode = false
+            pumpPresentation.close()
             return
         }
-        isShowingPumpMode = false
+        pumpPresentation.close()
 
         Task { @MainActor in
             await Task.yield()

@@ -145,6 +145,16 @@ struct InternalScreenSample: Codable, Equatable {
     var readableProposedWidth: Double?       // width ReadableWidthLayout was really proposed on this screen
 }
 
+/// One record per At the Pump open: the values the presentation decision actually used (INTERNAL_BUILD only).
+struct InternalPresentationDecision: Codable, Equatable {
+    var kind = "presentation-decision"
+    var entryPoint: String
+    var availableWidth: Double
+    var dynamicType: String
+    var twoColumnThreshold: Double?
+    var chosen: String
+}
+
 @MainActor
 private enum InternalLayoutLog {
     static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "internal", category: "layout-diagnostics")
@@ -277,6 +287,16 @@ private struct InternalLayoutScreenModifier: ViewModifier {
         board.screens[screen] = sample
         InternalLayoutLog.write(sample)
     }
+}
+
+/// INTERNAL_BUILD only: logs the At the Pump presentation decision (an inlined no-op in Debug and Release).
+@MainActor
+func recordPumpPresentationDecision(entryPoint: String, availableWidth: CGFloat, dynamicTypeSize: DynamicTypeSize,
+                                    chosen: AdaptiveLayoutPolicy.PumpPresentationStyle) {
+    InternalLayoutLog.write(InternalPresentationDecision(
+        entryPoint: entryPoint, availableWidth: Double(availableWidth), dynamicType: String(describing: dynamicTypeSize),
+        twoColumnThreshold: AdaptiveLayoutPolicy.twoColumnThreshold(for: dynamicTypeSize).map(Double.init),
+        chosen: chosen == .fullWindow ? "full-window" : "sheet"))
 }
 
 extension View {
