@@ -1025,6 +1025,9 @@ struct StationsView: View {
             pendingLiveSearchReason = nil
             // The cancelled request must not keep counting as "already covering" a radius after the driver returns.
             liveSearch.cancelInFlight()
+            // Nor may it hold the automatic-search cooldown: it never answered, so returning should search again.
+            // Completed searches (success or failure) were settled and keep throttling.
+            stationsSearchStore.withdrawUnsettledCurrentLocationSearchAttempt()
             awaitingMyLocationFix = false
             // Mirrors isSearchingLive's own reset above — without this, cancelling a
             // still-in-flight typed-location geocode here leaves isGeocodingLocation stuck
@@ -2529,11 +2532,9 @@ struct StationsView: View {
         guard isSearchingLive == false, pendingLiveSearchReason == nil else { return false }
         // Backed by the shared, session-scoped store (not view-local @State) so this cooldown
         // survives Stations view-state churn — see StationsRecentSearchStore.
-        if let lastSearchAt = stationsSearchStore.lastCurrentLocationSearchAt,
-           Date.now.timeIntervalSince(lastSearchAt) < Self.autoNearbySearchCooldown {
-            return false
-        }
-        return true
+        // A search cancelled before it answered (the driver left the tab) has already withdrawn its stamp, so it does
+        // not hold this cooldown — see StationsRecentSearchStore.withdrawUnsettledCurrentLocationSearchAttempt().
+        return stationsSearchStore.suppressesAutomaticSearch(now: .now, cooldown: Self.autoNearbySearchCooldown) == false
     }
 
     /// UX improvement — automatically populates the Nearby E85 feed when the Stations tab
@@ -2938,9 +2939,7 @@ struct StationsView: View {
         let accuracy = locationManager.latestHorizontalAccuracyMeters ?? -1
         let searchLocationAt = isCurrentLocationSearch && accuracy.isFinite && accuracy >= 0
             ? locationManager.latestFixTimestamp : nil
-        if isCurrentLocationSearch {
-            stationsSearchStore.recordCurrentLocationSearchAttempt(at: .now)
-        }
+        let cooldownAttempt = isCurrentLocationSearch ? stationsSearchStore.recordCurrentLocationSearchAttempt(at: .now) : nil
 
         let radiusValue = request.radiusMiles
         let service = NLRStationService()
@@ -2956,6 +2955,7 @@ struct StationsView: View {
                 )
                 // An older request finishing after a newer one started must not touch anything.
                 guard Task.isCancelled == false, liveSearch.isCurrent(request) else { return }
+                if let cooldownAttempt { stationsSearchStore.settleCurrentLocationSearchAttempt(cooldownAttempt) }
                 let results = search.stations
                 if !Self.replacesPreviousResults(coverageComplete: search.coverageComplete, isEmpty: results.isEmpty,
                                                  hasWarning: search.warning != nil) {
@@ -3015,6 +3015,7 @@ struct StationsView: View {
                 }
             } catch {
                 guard Task.isCancelled == false, liveSearch.isCurrent(request) else { return }
+                if let cooldownAttempt { stationsSearchStore.settleCurrentLocationSearchAttempt(cooldownAttempt) }
                 if case NRELServiceError.catalogueNotConfigured = error {
                     liveSearchError = "Live station search is not available right now. Saved stations still work offline."
                 } else if let urlError = error as? URLError,

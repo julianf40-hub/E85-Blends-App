@@ -294,8 +294,46 @@ final class StationsRecentSearchStore {
     /// this is attempt-based, not success-based. Never called for typed-location searches —
     /// StationsView guards this at the call site, same as it always guarded
     /// `lastNearbySearchDate`.
-    func recordCurrentLocationSearchAttempt(at date: Date) {
+    @discardableResult
+    func recordCurrentLocationSearchAttempt(at date: Date) -> CurrentLocationSearchAttempt {
+        nextAttemptID += 1
+        let attempt = CurrentLocationSearchAttempt(id: nextAttemptID)
+        // A superseded attempt that never produced an outcome is folded in: withdrawing the newest one restores the stamp
+        // from before the first of them, because none of them answered.
+        unsettledAttempt = (attempt, unsettledAttempt.map { $0.previousStamp } ?? lastCurrentLocationSearchAt)
         lastCurrentLocationSearchAt = date
+        return attempt
+    }
+
+    /// 85Blends 2.4.2 — identifies one current-location search attempt so its outcome can settle the cooldown stamp.
+    struct CurrentLocationSearchAttempt: Equatable {
+        fileprivate let id: Int
+    }
+
+    @ObservationIgnored private var nextAttemptID = 0
+    @ObservationIgnored private var unsettledAttempt: (attempt: CurrentLocationSearchAttempt, previousStamp: Date?)?
+
+    /// 85Blends 2.4.2 — the attempt reached an outcome (success OR failure), so its stamp keeps throttling automatic
+    /// searches exactly as before: a failing/offline search still suppresses auto-retry spam. Ignored for an attempt that
+    /// a newer one has already replaced.
+    func settleCurrentLocationSearchAttempt(_ attempt: CurrentLocationSearchAttempt) {
+        guard unsettledAttempt?.attempt == attempt else { return }
+        unsettledAttempt = nil
+    }
+
+    /// 85Blends 2.4.2 — the in-flight attempt was cancelled before any outcome (the driver left Stations). Its stamp is
+    /// withdrawn, restoring the one from before it, so returning to the tab can run the automatic search that never
+    /// completed. A settled attempt (success or failure) is never withdrawn, so successful-search throttling is unchanged.
+    func withdrawUnsettledCurrentLocationSearchAttempt() {
+        guard let unsettled = unsettledAttempt else { return }
+        lastCurrentLocationSearchAt = unsettled.previousStamp
+        unsettledAttempt = nil
+    }
+
+    /// Whether the automatic (tab-open) current-location search is still inside its cooldown at `now`.
+    func suppressesAutomaticSearch(now: Date, cooldown: TimeInterval) -> Bool {
+        guard let last = lastCurrentLocationSearchAt else { return false }
+        return now.timeIntervalSince(last) < cooldown
     }
 
     /// Records a SUCCESSFUL current-location search's full result set for later hydration.
