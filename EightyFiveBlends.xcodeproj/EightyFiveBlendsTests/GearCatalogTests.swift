@@ -245,7 +245,7 @@ struct GearCatalogTests {
         let store = harness.makeStore()
         #expect(store.source == .bundled)
         #expect(Self.pageIDs(store.content) == FeaturedGearPage.catalog.map(\.id))
-        #expect(store.content.moreSponsor?.title == "Sponsored by RVP Supply")
+        #expect(store.content.moreSponsor?.title == "Featured Partner: RVP Supply")
         #expect(store.content.moreFeaturedBrands.isEmpty, "eFlexFuel is pending approval and not bundled")
     }
 
