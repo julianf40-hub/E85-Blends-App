@@ -197,15 +197,19 @@ struct ProStationsMapView: View {
     /// `items` within fitRadiusMiles of fitCenter — StationsView.stationsInSearchArea, the same list
     /// the Free map uses. nil when no center is known.
     let itemsInSearchRadius: [ProStationMapItem]?
-    /// False when the loaded list may be missing stations inside the radius (result cap, partial
-    /// coverage, or a wider search that hasn't loaded) — the count then says "Showing N stations".
-    let isStationCountComplete: Bool
+    /// 85Blends 2.4.2 — the count line for the stations in the search area, worded by what the loaded list really is
+    /// (complete, partial, capped "nearest N of M", or a saved/cached snapshot). nil when no centre is known.
+    let countLabel: StationsMapFit.CountLabel?
     /// How the latest live search ended; drives the empty state (no results vs. failure).
     let liveSearchOutcome: StationsLiveSearchOutcome
 
     // Shared state — same source of truth as the existing embedded map/search, never a second
     // independent copy (see PR B section 45/69/70).
     @Binding var mapPosition: MapCameraPosition
+    /// 85Blends 2.4.2 — how much of the map the header, bottom card and control column cover, so a fit keeps pins clear.
+    @Binding var viewport: StationsMapViewport
+    /// The driver panned or zoomed the map (never a programmatic move).
+    let onUserMovedMap: () -> Void
     @Binding var selectedRadius: String
     @Binding var locationSearchText: String
     let isGeocodingLocation: Bool
@@ -525,6 +529,10 @@ struct ProStationsMapView: View {
 
             VStack(spacing: 0) {
                 headerBar
+                    .background(GeometryReader { proxy in
+                        Color.clear.preference(key: ProMapOverlayMetricsKey.self,
+                                               value: ProMapOverlayMetrics(top: proxy.size.height))
+                    })
                 Spacer()
             }
 
@@ -544,6 +552,10 @@ struct ProStationsMapView: View {
                 VStack {
                     Spacer()
                     favoritesPanel
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: ProMapOverlayMetricsKey.self,
+                                                   value: ProMapOverlayMetrics(bottomSurface: proxy.size.height + 12))
+                        })
                         .padding(.horizontal, 12)
                         .padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -558,6 +570,10 @@ struct ProStationsMapView: View {
                     VStack {
                         Spacer()
                         selectedStationCard(selectedItem, availableHeight: proxy.size.height)
+                            .background(GeometryReader { cardProxy in
+                                Color.clear.preference(key: ProMapOverlayMetricsKey.self,
+                                                       value: ProMapOverlayMetrics(bottomSurface: cardProxy.size.height + 12))
+                            })
                             .padding(.horizontal, 12)
                             .padding(.bottom, 12)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -566,6 +582,19 @@ struct ProStationsMapView: View {
             }
         }
         .background(AppTheme.Colors.oledBackground)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: ProMapOverlayMetricsKey.self,
+                                   value: ProMapOverlayMetrics(containerHeight: proxy.size.height))
+        })
+        .onPreferenceChange(ProMapOverlayMetricsKey.self) { metrics in
+            // The map extends under the bottom safe area, so its frame is taller than this container; the extra
+            // height is as hidden as the bottom card. Control buttons sit in a 60pt column on the trailing edge.
+            let hiddenBelow = max(0, metrics.mapSize.height - metrics.containerHeight)
+            let next = StationsMapViewport(size: metrics.mapSize, topInset: metrics.top,
+                                           bottomInset: metrics.bottomSurface + hiddenBelow,
+                                           leadingInset: 0, trailingInset: StationsMapViewport.controlColumnWidth)
+            if next != viewport { viewport = next }
+        }
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: selectedItem?.id)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isFavoritesPresented)
         // Final pre-merge gate fix (section 26/27) — if the selected station is no longer
@@ -627,10 +656,19 @@ struct ProStationsMapView: View {
             }
         }
         .mapStyle(.standard)
+        // 85Blends 2.4.2 — a pan or zoom by the driver (positionedByUser is false after any programmatic move) tells
+        // StationsView to stop applying fits it armed earlier; see StationsCameraState.
+        .onMapCameraChange(frequency: .onEnd) { _ in
+            if mapPosition.positionedByUser { onUserMovedMap() }
+        }
         // Full-bleed map fill — everything else in this view (header, controls, card) is a
         // sibling in the outer ZStack WITHOUT its own ignoresSafeArea, so it stays correctly
         // inset above the tab bar/home indicator (see PR B section 79) with no hardcoded value.
         .ignoresSafeArea(edges: .bottom)
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: ProMapOverlayMetricsKey.self,
+                                   value: ProMapOverlayMetrics(mapSize: proxy.size))
+        })
         .overlay {
             if hasNoStationsInSearchArea {
                 emptyOrLoadingOverlay
@@ -779,9 +817,8 @@ struct ProStationsMapView: View {
                 }
             }
 
-            if let inRadius = itemsInSearchRadius, isLoadingStations == false {
-                Text(StationsMapFit.countText(count: inRadius.count, radiusMiles: fitRadiusMiles,
-                                              isComplete: isStationCountComplete))
+            if let countLabel, isLoadingStations == false {
+                Text(countLabel.text)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AppTheme.Colors.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1296,5 +1333,26 @@ struct ProStationsMapView: View {
             actionButtonLabel(title: title, systemImage: systemImage)
         }
         .accessibilityLabel(accessibilityLabel ?? "\(title) for \(stationName)")
+    }
+}
+
+
+/// 85Blends 2.4.2 — measured sizes of the map and the surfaces floating over it, merged by taking the largest value of
+/// each field, so a fit can keep pins clear of them (see StationsMapViewport).
+struct ProMapOverlayMetrics: Equatable {
+    var mapSize: CGSize = .zero
+    var containerHeight: CGFloat = 0
+    var top: CGFloat = 0
+    var bottomSurface: CGFloat = 0
+}
+
+struct ProMapOverlayMetricsKey: PreferenceKey {
+    static let defaultValue = ProMapOverlayMetrics()
+    static func reduce(value: inout ProMapOverlayMetrics, nextValue: () -> ProMapOverlayMetrics) {
+        let next = nextValue()
+        value.mapSize = CGSize(width: max(value.mapSize.width, next.mapSize.width), height: max(value.mapSize.height, next.mapSize.height))
+        value.containerHeight = max(value.containerHeight, next.containerHeight)
+        value.top = max(value.top, next.top)
+        value.bottomSurface = max(value.bottomSurface, next.bottomSurface)
     }
 }

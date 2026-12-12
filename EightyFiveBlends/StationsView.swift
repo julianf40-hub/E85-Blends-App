@@ -123,6 +123,15 @@ struct StationsView: View {
     // driver returns from another tab. The Classic map's initial fit belongs to the first
     // appearance only; later appearances keep whatever camera the driver left.
     @State private var hasFramedClassicMapThisSession = false
+    // 85Blends 2.4.2 — which events may move the camera (see StationsCameraState). Explicit searches arm one fit
+    // for their own request id; a pan cancels it; GPS, saved-station, CloudKit and stale-response events never move it.
+    @State private var cameraState = StationsCameraState()
+    // The Pro map's measured overlay insets, so fits keep pins clear of the header, bottom card and control column.
+    @State private var premiumViewport = StationsMapViewport.zero
+    // My Location asked for a fresh fix; recentre once when it arrives (cleared by a pan).
+    @State private var awaitingMyLocationFix = false
+    // The typed city/ZIP the newest typed search used, so a radius change can tell "typed but not searched yet".
+    @State private var lastSubmittedLocationText: String?
     // A new typed-location search (or this view disappearing) cancels a still-in-flight one,
     // preventing a stale geocode result from mutating state after the fact — see
     // searchStationsNearTypedLocation().
@@ -400,6 +409,8 @@ struct StationsView: View {
         guard usesPremiumStationsMapPresentation else { return }
         guard stationSearchSource == .currentLocation else { return }
         guard premiumNearbyFramingState != .framedWithStation else { return }
+        // A driver who already panned or zoomed keeps their view; only a deliberate action reframes.
+        guard cameraState.userMovedSinceFit == false else { return }
         // Mirrors recenterMap()'s own existing "latestCoordinate + isAuthorizedForUserLocation"
         // pairing — a cached coordinate from before authorization was revoked should not be
         // treated as a usable "current" location for this framing either.
@@ -456,21 +467,39 @@ struct StationsView: View {
         stationsInSearchArea?.map(\.coordinate)
     }
 
-    /// Whether the count at the selected radius is a complete total (see StationsMapFit.isCountComplete).
-    private var isStationCountComplete: Bool {
-        liveSearch.isCountComplete(radiusMiles: selectedRadiusMiles)
-    }
-
     /// 85Blends 2.4.2 — widening the radius past what the latest search covered repeats that search
     /// (same center, same result limit) through fetchLiveStations(at:limit:), which cancels any
     /// in-flight search so an older, slower answer can never replace the newer one. Narrowing only
     /// filters what is already loaded. No search runs before a center is known.
     private func handleRadiusChange(from oldRadius: String, to newRadius: String) {
-        guard liveSearch.needsSearchForRadiusChange(
-            from: StationsMapFit.miles(oldRadius), to: StationsMapFit.miles(newRadius)
-        ) else { return }
-        guard let request = liveSearch.lastRequest else { return }
-        fetchLiveStations(at: request.center, limit: request.limit)
+        let oldMiles = StationsMapFit.miles(oldRadius), newMiles = StationsMapFit.miles(newRadius)
+        let trimmed = locationSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var driverCenter: CLLocationCoordinate2D?
+        if locationManager.isAuthorizedForUserLocation, let fix = locationManager.latestCoordinate?.clCoordinate,
+           isValidCoordinate(latitude: fix.latitude, longitude: fix.longitude) {
+            driverCenter = fix
+        }
+        let plan = StationsRadiusChangePlan.resolve(
+            state: liveSearch, oldRadiusMiles: oldMiles, newRadiusMiles: newMiles,
+            typedTextIsUnsearched: trimmed.isEmpty == false && trimmed != lastSubmittedLocationText,
+            lookupInFlight: isGeocodingLocation,
+            hasDriverCenter: driverCenter != nil
+        )
+        switch plan {
+        case .none:
+            // Narrowing (or no centre yet): nothing to fetch, but the framing follows the new radius at once.
+            if isGeocodingLocation == false, liveSearch.lastRequest != nil || driverCenter != nil {
+                applyCameraCommand(cameraState.handle(.explicitFitNow(.radiusChange)))
+            }
+        case .repeatLastSearch:
+            guard let request = liveSearch.lastRequest else { return }
+            fetchLiveStations(at: request.center, limit: request.limit, camera: .explicit(.radiusChange))
+        case .searchTypedText:
+            // The typed place is kept and searched at the new radius, never the previous centre.
+            searchStationsNearTypedLocation()
+        case .searchAroundDriver:
+            if let driverCenter { fetchLiveStations(at: driverCenter, camera: .explicit(.radiusChange)) }
+        }
     }
 
     /// Retry after a failed live search: repeats it at the same center, radius and result limit,
@@ -481,7 +510,7 @@ struct StationsView: View {
             searchNearbyStations()
             return
         }
-        fetchLiveStations(at: request.center, limit: request.limit, radiusLabel: request.radiusLabel)
+        fetchLiveStations(at: request.center, limit: request.limit, radiusLabel: request.radiusLabel, camera: .automatic)
         // Set after the search starts, so the radius change sees it in flight and doesn't search twice.
         selectedRadius = request.radiusLabel
     }
@@ -807,14 +836,17 @@ struct StationsView: View {
         AppHaptics.selection()
         if let coordinate = locationManager.latestCoordinate {
             centerMap(on: coordinate.clCoordinate)
+            _ = cameraState.handle(.explicitFitNow(.myLocation))
             let isFresh = StationsLocationFreshness.isCoordinateRecentEnough(
                 fixTimestamp: locationManager.latestFixTimestamp,
                 now: .now
             )
             if isFresh == false {
+                awaitingMyLocationFix = true
                 locationManager.requestUserLocation()
             }
         } else {
+            awaitingMyLocationFix = true
             locationManager.requestUserLocation()
         }
     }
@@ -836,9 +868,11 @@ struct StationsView: View {
             fitCenter: mapFitCenter,
             fitRadiusMiles: selectedRadiusMiles,
             itemsInSearchRadius: stationsInSearchArea,
-            isStationCountComplete: isStationCountComplete,
+            countLabel: stationsInSearchArea.map { liveSearch.countLabel(shown: $0.count, radiusMiles: selectedRadiusMiles) },
             liveSearchOutcome: liveSearch.outcome,
             mapPosition: $mapPosition,
+            viewport: $premiumViewport,
+            onUserMovedMap: handleUserMovedMap,
             selectedRadius: $selectedRadius,
             locationSearchText: $locationSearchText,
             isGeocodingLocation: isGeocodingLocation,
@@ -989,6 +1023,9 @@ struct StationsView: View {
             typedLocationSearchTask?.cancel()
             isSearchingLive = false
             pendingLiveSearchReason = nil
+            // The cancelled request must not keep counting as "already covering" a radius after the driver returns.
+            liveSearch.cancelInFlight()
+            awaitingMyLocationFix = false
             // Mirrors isSearchingLive's own reset above — without this, cancelling a
             // still-in-flight typed-location geocode here leaves isGeocodingLocation stuck
             // true forever (the task's own cancellation-guarded defer intentionally skips
@@ -1006,8 +1043,9 @@ struct StationsView: View {
             // out from under a Pro user who just tapped Favorite. The OLD embedded map (Free
             // users, or a Pro user who chose Classic) keeps this exact recenter-on-change
             // behavior, unchanged.
-            guard usesPremiumStationsMapPresentation == false else { return }
-            recenterMap()
+            // 85Blends 2.4.2 — saved-station changes (a favorite toggle, an edit, a CloudKit import) never move the
+            // Classic camera either; the map keeps whatever the driver left. Show All still reframes on request.
+            _ = cameraState.handle(.savedStationsChanged)
         }
         .onChange(of: selectedRadius) { oldRadius, newRadius in
             handleRadiusChange(from: oldRadius, to: newRadius)
@@ -1054,13 +1092,21 @@ struct StationsView: View {
             // fresh fix arrives; the one-time initial framing (or its no-station-yet ->
             // has-station upgrade) is the only thing this triggers for the premium map now.
             // Classic keeps centerMap(on:) exactly as before.
-            if usesPremiumStationsMapPresentation {
+            // 85Blends 2.4.2 — a GPS fix never repositions an established camera. It may centre the map once when nothing
+            // has framed it yet; My Location recentres on its own fresh fix.
+            if awaitingMyLocationFix {
+                awaitingMyLocationFix = false
+                centerMap(on: coordinate.clCoordinate)
+                _ = cameraState.handle(.explicitFitNow(.myLocation))
+            } else if usesPremiumStationsMapPresentation {
                 applyInitialPremiumNearbyFramingIfNeeded()
             } else {
-                centerMap(on: coordinate.clCoordinate)
+                applyCameraCommand(cameraState.handle(.gpsFix))
             }
-            if pendingLiveSearchReason != nil {
-                fetchLiveStations(at: coordinate.clCoordinate)
+            if let waiting = pendingLiveSearchReason {
+                // The explicit Find Nearby tap that was waiting on this fix frames its own results; an automatic one
+                // frames only the very first time.
+                fetchLiveStations(at: coordinate.clCoordinate, camera: waiting == .manualNearby ? .explicit(.newSearch) : .automatic)
             } else if shouldRefreshNearbyE85ForLocationChange(coordinate) {
                 // The user travelled meaningfully since the last published widget snapshot
                 // while Stations happened to be mounted — reuses the exact same live-fetch +
@@ -1729,8 +1775,7 @@ struct StationsView: View {
             }
 
             if let inRadius = classicMapCoordinatesInRadius, isSearchingLive == false {
-                Text(StationsMapFit.countText(count: inRadius.count, radiusMiles: selectedRadiusMiles,
-                                              isComplete: isStationCountComplete))
+                Text(liveSearch.countLabel(shown: inRadius.count, radiusMiles: selectedRadiusMiles).text)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(AppTheme.Colors.textSecondary)
             }
@@ -1760,6 +1805,10 @@ struct StationsView: View {
                     }
                 }
                 .mapStyle(.standard)
+                // A pan or zoom by the driver cancels any fit armed earlier (positionedByUser is false after a programmatic move).
+                .onMapCameraChange(frequency: .onEnd) { _ in
+                    if mapPosition.positionedByUser { handleUserMovedMap() }
+                }
 
                 if showsMapSearchEmptyState {
                     // 85Blends 2.4.2 — same no-results / Retry state as the Pro map, using
@@ -2013,6 +2062,8 @@ struct StationsView: View {
         // results through the normal nearby search, so the count and fit describe the driver's
         // area instead of an empty list that would read as "0 stations".
         locationSearchText = ""
+        lastSubmittedLocationText = nil
+        awaitingMyLocationFix = false
         // Clear never requests location permission and never raises "Location Access Denied" — that belongs only to
         // the explicit Find Nearby / My Location controls (see ClearSearchOutcome).
         let outcome = ClearSearchOutcome.resolve(
@@ -2024,13 +2075,15 @@ struct StationsView: View {
         case .loadNearby:
             searchNearbyStations()
         case .awaitFix:
-            // Already authorized, so this cannot prompt; a failed wait stays silent like the automatic search.
-            pendingLiveSearchReason = .automaticNearby
+            // Already authorized, so this cannot prompt. Treated like the explicit nearby wait so the fix, when it
+            // arrives, searches and frames the driver's area.
+            pendingLiveSearchReason = .manualNearby
             locationManager.requestUserLocation()
         case .restoreCached:
             hydrateFromRecentSearchCacheIfNeeded()
+            applyCameraCommand(cameraState.handle(.explicitFitNow(.newSearch)))
         case .showTypedSearchPrompt:
-            break
+            _ = cameraState.handle(.explicitFitNow(.newSearch))
         }
     }
 
@@ -2047,6 +2100,7 @@ struct StationsView: View {
         typedLocationSearchTask?.cancel()
 
         locationSearchValidationMessage = nil
+        lastSubmittedLocationText = trimmed
         isGeocodingLocation = true
         liveSearchError = nil
         AppHaptics.selection()
@@ -2086,7 +2140,7 @@ struct StationsView: View {
                 // only records into stationsSearchStore (the current-location nearby-search
                 // cache) when stationSearchSource == .currentLocation, so this can never poison
                 // that cache with a typed-location result. See stationsSearchStore's own header.
-                fetchLiveStations(at: coordinate, limit: 50)
+                fetchLiveStations(at: coordinate, limit: 50, camera: .explicit(.newSearch))
             } catch let clError as CLError {
                 guard Task.isCancelled == false else { return }
                 switch clError.code {
@@ -2380,6 +2434,9 @@ struct StationsView: View {
 
     private func searchNearbyStations() {
         guard isSearchingLive == false else { return }
+        // An explicit nearby search supersedes a typed-place lookup still running: its late answer must not replace this.
+        typedLocationSearchTask?.cancel()
+        isGeocodingLocation = false
         liveSearchError = nil
         // PR #53 — only reset the initial-framing state when this call is actually resuming
         // current-location mode from an active typed-location search (section 14); an
@@ -2404,7 +2461,7 @@ struct StationsView: View {
             }
 
             centerMap(on: userCoordinate)
-            fetchLiveStations(at: userCoordinate)
+            fetchLiveStations(at: userCoordinate, camera: .explicit(.newSearch))
             refreshPumpDetectionMonitoredStations(reason: "Find Nearby E85 tapped")
         } else if locationManager.authorizationDenied {
             pendingLiveSearchReason = nil
@@ -2516,10 +2573,10 @@ struct StationsView: View {
             // PR #53 — same premium/Classic split as the latestCoordinate onChange above.
             if usesPremiumStationsMapPresentation {
                 applyInitialPremiumNearbyFramingIfNeeded()
-            } else if movesClassicCamera {
+            } else if movesClassicCamera, cameraState.allowsInitialAutoFrame {
                 centerMap(on: userCoordinate)
             }
-            fetchLiveStations(at: userCoordinate)
+            fetchLiveStations(at: userCoordinate, camera: .automatic)
             refreshPumpDetectionMonitoredStations(reason: "Stations tab opened")
         } else if locationManager.isAuthorizedForUserLocation {
             pendingLiveSearchReason = .automaticNearby
@@ -2559,6 +2616,7 @@ struct StationsView: View {
             // returns `.staleButUsable`, never `.fresh`) — already GPS-validated, disk-restored
             // or not. Existing PR A/#48 session-cache behavior — completely unchanged (section 20).
             liveStations = recomputedDistances(for: snapshot.stations, from: coordinate)
+            liveSearch.markLoadedFromCache()
             return
         case .staleButUsable(let snapshot):
             // Gate-fix (adversarial audit finding) — compatibleSnapshot's own no-coordinate
@@ -2576,6 +2634,7 @@ struct StationsView: View {
             // compatibleSnapshot itself remains completely untouched either way (section 20).
             guard coordinate == nil, stationsSearchStore.snapshotOrigin == .restoredFromDisk else {
                 liveStations = recomputedDistances(for: snapshot.stations, from: coordinate)
+                liveSearch.markLoadedFromCache()
                 return
             }
         case .incompatible, .none:
@@ -2600,6 +2659,7 @@ struct StationsView: View {
             // already has both a real coordinate and populated station data at this point, so
             // no separate camera handling is needed here.
             liveStations = recomputedDistances(for: snapshot.stations, from: coordinate)
+            liveSearch.markLoadedFromCache()
             isShowingUnvalidatedPersistedStations = false
         case .provisional(let snapshot):
             // The key cold-launch case (section 25): no coordinate yet to validate against.
@@ -2607,6 +2667,7 @@ struct StationsView: View {
             // values, exactly as compatibleSnapshot's own no-coordinate branch already does for
             // the session cache; there is nothing better to compute against yet.
             liveStations = snapshot.stations
+            liveSearch.markLoadedFromCache()
             isShowingUnvalidatedPersistedStations = true
             applyProvisionalPersistedPreviewFramingIfNeeded(center: snapshot.center.clCoordinate)
         case .incompatibleLocation:
@@ -2639,6 +2700,7 @@ struct StationsView: View {
     private func applyProvisionalPersistedPreviewFramingIfNeeded(center: CLLocationCoordinate2D) {
         guard usesPremiumStationsMapPresentation else { return }
         guard premiumNearbyFramingState == .pending else { return }
+        guard cameraState.userMovedSinceFit == false else { return }
 
         let nearestStation = nearestPremiumStation(to: center)
         let coordinates = [center] + (nearestStation.map { [$0.coordinate] } ?? [])
@@ -2680,6 +2742,7 @@ struct StationsView: View {
             // real current-location frame the caller runs immediately after this is never
             // mistaken for a redundant repeat (section 48's Phoenix -> Los Angeles case).
             liveStations = []
+            liveSearch.clearCachedProvenance()
             isShowingUnvalidatedPersistedStations = false
             stationsSearchStore.discardRestoredSnapshot()
             premiumNearbyFramingState = .pending
@@ -2773,6 +2836,7 @@ struct StationsView: View {
         // section 42 itself prefers deleting it outright for privacy/simplicity.
         if isShowingUnvalidatedPersistedStations {
             liveStations = []
+            liveSearch.clearCachedProvenance()
             isShowingUnvalidatedPersistedStations = false
             stationsSearchStore.discardRestoredSnapshot()
         }
@@ -2834,7 +2898,8 @@ struct StationsView: View {
     }
 
     /// `radiusLabel` defaults to the selected radius; Retry passes the failed search's own radius.
-    private func fetchLiveStations(at coordinate: CLLocationCoordinate2D, limit: Int = 20, radiusLabel requestedRadius: String? = nil) {
+    private func fetchLiveStations(at coordinate: CLLocationCoordinate2D, limit: Int = 20, radiusLabel requestedRadius: String? = nil,
+                                   camera: SearchCameraArm = .none) {
         liveSearchTask?.cancel()
 
         guard isValidCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude) else {
@@ -2853,6 +2918,13 @@ struct StationsView: View {
         let radiusLabel = requestedRadius ?? selectedRadius
         // Only this request may apply its answer; starting a newer search makes it stale.
         let request = liveSearch.begin(center: coordinate, radiusLabel: radiusLabel, limit: limit)
+        // Arm the camera for THIS request only: when it resolves (and only if it is still the newest) the map frames
+        // its results; a pan, a newer search or a stale answer cancels that.
+        switch camera {
+        case .none: break
+        case .explicit(let reason): _ = cameraState.handle(.explicitSearchStarted(requestID: request.id, reason: reason))
+        case .automatic: _ = cameraState.handle(.automaticSearchStarted(requestID: request.id))
+        }
 
         // Auto-search cooldown stamp — only for current-location searches (manual tap, header
         // refresh, pull-to-refresh, or the automatic tab-open trigger all funnel through here
@@ -2895,6 +2967,7 @@ struct StationsView: View {
                     // Unknown, not "no stations": the empty map offers Retry, and the count keeps
                     // describing whatever was loaded before as possibly incomplete.
                     liveSearch.fail(request)
+                    applyCameraCommand(cameraState.handle(.searchFailed(requestID: request.id, isCurrent: true)))
                     refreshCommunityPricePreviews()
                 } else {
                     // This device's search time. The app caches record when THIS device searched; the catalogue's own
@@ -2904,7 +2977,8 @@ struct StationsView: View {
                     liveSearch.succeed(request, stationCount: results.count,
                                        coverageComplete: search.coverageComplete && search.warning == nil,
                                        cappedByLimit: search.isCappedByLimit,
-                                       farthestReturnedMiles: results.map(\.distanceMiles).max())
+                                       farthestReturnedMiles: results.map(\.distanceMiles).max(),
+                                       inRadiusTotal: search.inRadiusCount)
                     // Cross-launch cache (2.3.2, PR #54, section 39) — a real, fresh network result
                     // always fully supersedes any provisional disk-restored preview; explicit here
                     // as a safety net even though every reachable path already resolves this flag
@@ -2936,6 +3010,7 @@ struct StationsView: View {
                             locationAt: searchLocationAt
                         )
                     }
+                    applyCameraCommand(cameraState.handle(.searchResolved(requestID: request.id, isCurrent: true)))
                     refreshCommunityPricePreviews()
                 }
             } catch {
@@ -2951,6 +3026,7 @@ struct StationsView: View {
                 // Earlier results stay on screen, no longer counted as a complete total. Retry
                 // repeats this request (same center, radius and limit).
                 liveSearch.fail(request)
+                applyCameraCommand(cameraState.handle(.searchFailed(requestID: request.id, isCurrent: true)))
                 refreshCommunityPricePreviews()
             }
             // PR #53 — after either outcome, give the premium map's one-time initial nearby
@@ -2961,6 +3037,48 @@ struct StationsView: View {
             isSearchingLive = false
             liveSearchTask = nil
         }
+    }
+
+    /// How a search takes part in camera framing (see StationsCameraState).
+    private enum SearchCameraArm {
+        /// Background or repeat searches: never frame.
+        case none
+        /// The driver asked: frame this search's results when it resolves.
+        case explicit(StationsCameraState.Reason)
+        /// An automatic search: frames only while nothing has framed the map and the driver has not panned.
+        case automatic
+    }
+
+    private func handleUserMovedMap() {
+        awaitingMyLocationFix = false
+        _ = cameraState.handle(.userGesture)
+    }
+
+    private func applyCameraCommand(_ command: StationsCameraState.Command) {
+        switch command {
+        case .none:
+            break
+        case .fit:
+            fitCameraToSearchArea()
+        case .centerOnFirstFix:
+            if let fix = locationManager.latestCoordinate?.clCoordinate,
+               locationManager.isAuthorizedForUserLocation, usesPremiumStationsMapPresentation == false {
+                centerMap(on: fix)
+            }
+        }
+    }
+
+    /// Frames the in-radius stations plus the search centre, clear of the Pro map's overlays. Falls back to the whole
+    /// search circle when the area has no station, and does nothing when no centre is known yet.
+    private func fitCameraToSearchArea() {
+        guard let center = mapFitCenter, let inRadius = classicMapCoordinatesInRadius else { return }
+        let region = StationsMapFit.searchFitRegion(
+            center: center, radiusMiles: selectedRadiusMiles, stationCoordinates: inRadius,
+            viewport: usesPremiumStationsMapPresentation ? premiumViewport : .zero
+        )
+        withAnimation { mapPosition = .region(region) }
+        // The explicit fit supersedes the one-time user+nearest-station frame.
+        premiumNearbyFramingState = .framedWithStation
     }
 
     /// Whether a search answer may replace the current results and caches: any answer with stations, or a complete

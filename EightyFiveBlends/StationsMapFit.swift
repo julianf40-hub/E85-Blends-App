@@ -109,6 +109,50 @@ enum StationsMapFit {
         var cappedByLimit: Bool
         /// Distance of the farthest station that came back, from the search center.
         var farthestReturnedMiles: Double?
+        /// How many live stations the search returned (before saved-only stations are added to a map count).
+        var liveCount: Int = 0
+        /// Total in-radius stations the service saw, known ONLY for a complete answer the limit cut ("nearest 20 of 31").
+        /// nil for a partial or unknown answer: a total is never invented.
+        var inRadiusTotal: Int?
+    }
+
+    /// Where the loaded station list came from, so the count can say what it really is.
+    enum ResultProvenance: Equatable {
+        /// Nothing loaded from a search yet: the count covers saved stations only.
+        case none
+        /// A snapshot restored from the recent-search cache; no live answer has confirmed it.
+        case cached
+        /// Loaded by a search this session (complete, partial or capped — see `LiveCoverage`).
+        case live
+    }
+
+    /// What the map's count line should say and how sure it can be.
+    struct CountLabel: Equatable {
+        enum Kind: Equatable { case complete, partial, capped, cached }
+        let kind: Kind
+        let text: String
+    }
+
+    /// 85Blends 2.4.2 — the one wording rule for the station count. "N stations within X mi" appears only when every
+    /// station in the radius is loaded (a complete, uncapped live answer, or saved stations only). Otherwise:
+    /// - cached snapshot: "Showing N saved results within X mi"
+    /// - complete answer cut by the result limit, total known and the radius matches the search: "Showing the nearest 20 of 31 within 50 mi"
+    /// - any other incomplete or capped answer: "Showing N stations within X mi" (no total claimed)
+    static func countLabel(shown: Int, radiusMiles: Double, coverage: LiveCoverage?, provenance: ResultProvenance) -> CountLabel {
+        let radius = "\(radiusMiles.formatted(.number.precision(.fractionLength(0...1)))) mi"
+        if provenance == .cached {
+            let noun = shown == 1 ? "saved result" : "saved results"
+            return CountLabel(kind: .cached, text: "Showing \(shown) \(noun) within \(radius)")
+        }
+        if isCountComplete(coverage: coverage, radiusMiles: radiusMiles) {
+            return CountLabel(kind: .complete, text: countText(count: shown, radiusMiles: radiusMiles, isComplete: true))
+        }
+        if let coverage, coverage.coverageComplete, coverage.cappedByLimit,
+           let total = coverage.inRadiusTotal, radiusMiles == coverage.searchedRadiusMiles, total > coverage.liveCount {
+            return CountLabel(kind: .capped, text: "Showing the nearest \(coverage.liveCount) of \(total) within \(radius)")
+        }
+        return CountLabel(kind: coverage?.cappedByLimit == true ? .capped : .partial,
+                          text: countText(count: shown, radiusMiles: radiusMiles, isComplete: false))
     }
 
     /// Whether every station within `radiusMiles` of the search center is in the loaded list.
@@ -176,6 +220,8 @@ struct StationsLiveSearchState {
     /// What the newest finished search covered; nil before any search or after reset().
     private(set) var coverage: StationsMapFit.LiveCoverage?
     private(set) var outcome: StationsLiveSearchOutcome = .none
+    /// What the loaded list is: nothing, a restored cache snapshot, or a live answer.
+    private(set) var provenance: StationsMapFit.ResultProvenance = .none
 
     /// Center of the newest search (the driver, or a typed city/ZIP).
     var center: CLLocationCoordinate2D? { lastRequest?.center }
@@ -198,15 +244,36 @@ struct StationsLiveSearchState {
     /// Applies a successful answer. Returns false (and changes nothing) for a stale request.
     @discardableResult
     mutating func succeed(_ request: Request, stationCount: Int, coverageComplete: Bool,
-                          cappedByLimit: Bool, farthestReturnedMiles: Double?) -> Bool {
+                          cappedByLimit: Bool, farthestReturnedMiles: Double?, inRadiusTotal: Int? = nil) -> Bool {
         guard isCurrent(request) else { return false }
         inFlight = nil
         coverage = StationsMapFit.LiveCoverage(searchedRadiusMiles: request.radiusMiles,
                                                coverageComplete: coverageComplete,
                                                cappedByLimit: cappedByLimit,
-                                               farthestReturnedMiles: farthestReturnedMiles)
+                                               farthestReturnedMiles: farthestReturnedMiles,
+                                               liveCount: stationCount,
+                                               // A total is only meaningful for a complete answer the limit cut.
+                                               inRadiusTotal: coverageComplete && cappedByLimit ? inRadiusTotal : nil)
         outcome = stationCount == 0 ? .empty : .found
+        provenance = .live
         return true
+    }
+
+    /// The loaded list came from the recent-search cache, not from a search: counts must not claim a complete total.
+    mutating func markLoadedFromCache() {
+        guard provenance != .live else { return }
+        provenance = .cached
+    }
+
+    /// The loaded list was emptied or replaced by something that is not a search answer (e.g. a discarded preview).
+    mutating func clearCachedProvenance() {
+        if provenance == .cached { provenance = .none }
+    }
+
+    /// The view disappeared or the search was abandoned: nothing is in flight any more, but the newest request stays
+    /// so Retry can repeat it. Without this a cancelled request would keep blocking "already covered" radius checks.
+    mutating func cancelInFlight() {
+        inFlight = nil
     }
 
     /// Records a failure, or an answer too incomplete to trust as "no stations". Earlier results
@@ -232,11 +299,17 @@ struct StationsLiveSearchState {
         lastRequest = nil
         coverage = nil
         outcome = .none
+        provenance = .none
     }
 
     /// Whether the count at `radiusMiles` is a complete total.
     func isCountComplete(radiusMiles: Double) -> Bool {
-        StationsMapFit.isCountComplete(coverage: coverage, radiusMiles: radiusMiles)
+        provenance != .cached && StationsMapFit.isCountComplete(coverage: coverage, radiusMiles: radiusMiles)
+    }
+
+    /// The count line for `shown` stations at `radiusMiles`; see `StationsMapFit.countLabel`.
+    func countLabel(shown: Int, radiusMiles: Double) -> StationsMapFit.CountLabel {
+        StationsMapFit.countLabel(shown: shown, radiusMiles: radiusMiles, coverage: coverage, provenance: provenance)
     }
 
     /// Whether changing the radius needs a new search: widening past what the newest finished
@@ -244,6 +317,33 @@ struct StationsLiveSearchState {
     func needsSearchForRadiusChange(from oldRadius: Double, to newRadius: Double) -> Bool {
         if let inFlight, inFlight.radiusMiles >= newRadius { return false }
         return StationsMapFit.needsSearchForRadiusChange(from: oldRadius, to: newRadius, coverage: coverage)
+    }
+}
+
+/// 85Blends 2.4.2 — what a radius change does. Never requests location permission, never clears typed text.
+enum StationsRadiusChangePlan: Equatable {
+    /// Nothing to search: narrowing only filters what is loaded, or no centre is known yet (the chosen radius is
+    /// kept and the first search uses it).
+    case none
+    /// Repeat the newest search at its own centre and limit, now at the new radius.
+    case repeatLastSearch
+    /// Text typed in the city/ZIP field but never searched: search THAT place at the new radius, not the old centre.
+    case searchTypedText
+    /// No search has run yet but the driver's location is known: search around the driver at the new radius.
+    case searchAroundDriver
+
+    /// `typedTextIsUnsearched`: the field holds text that differs from the last submitted search and no lookup for
+    /// it is running. `lookupInFlight`: a typed lookup is already running (it will read the new radius itself).
+    static func resolve(state: StationsLiveSearchState, oldRadiusMiles: Double, newRadiusMiles: Double,
+                        typedTextIsUnsearched: Bool, lookupInFlight: Bool, hasDriverCenter: Bool) -> StationsRadiusChangePlan {
+        if lookupInFlight { return .none }
+        if typedTextIsUnsearched { return .searchTypedText }
+        if state.lastRequest != nil {
+            return state.needsSearchForRadiusChange(from: oldRadiusMiles, to: newRadiusMiles) ? .repeatLastSearch : .none
+        }
+        // Before the first search: only widening has anything to search for, and only around a known driver centre.
+        guard newRadiusMiles > oldRadiusMiles, hasDriverCenter else { return .none }
+        return .searchAroundDriver
     }
 }
 
