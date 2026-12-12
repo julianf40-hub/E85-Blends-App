@@ -74,7 +74,7 @@ extension FeaturedBrand {
 
     /// The sponsor card's header, read before its wheel tiles.
     func sponsorHeaderAccessibilityLabel(position: Int, total: Int) -> String {
-        "\(name). Sponsor. \(accessibilityDescription) Featured card \(position) of \(total). \(description)"
+        "\(name). Featured Partner. \(accessibilityDescription) Featured card \(position) of \(total). \(description)"
     }
 
     /// The compact More-screen card that opens Recommended Gear.
@@ -302,7 +302,8 @@ enum FeaturedGearPage: Identifiable {
     /// The badge text each case carries, in one place so FeaturedGearTests can hold the neutral brand
     /// to never saying "Sponsor".
     static let brandBadgeTitle = "Featured Brand"
-    static let sponsorBadgeTitle = "Sponsor"
+    /// RVP Supply's badge. Its placement is not paid for, so it is a "Featured Partner", never a "Sponsor" (2.4.2).
+    static let sponsorBadgeTitle = "Featured Partner"
 
     /// The bundled defaults: RVP Supply (sponsor) only. eFlexFuel is pending partner approval
     /// (`GearPartnerApproval`), so it is not bundled; an approved publication can still show it.

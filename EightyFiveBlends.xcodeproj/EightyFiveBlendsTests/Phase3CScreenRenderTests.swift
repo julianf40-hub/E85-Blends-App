@@ -123,4 +123,20 @@ struct Phase3CScreenRenderTests {
         try render("reminders-ax1", RemindersView().environment(\.dynamicTypeSize, .accessibility1),
                    container: container, geometries: [Self.folded])
     }
+
+    static let phone = Geometry(label: "phone-402", size: CGSize(width: 402, height: 1_500), sideInset: 0)
+    static let foldedGear = Geometry(label: "folded-350", size: CGSize(width: 466, height: 1_500), sideInset: 42)
+    static let unfoldedGear = Geometry(label: "unfolded-835", size: CGSize(width: 951, height: 1_500), sideInset: 42)
+
+    @Test("Featured Partner: More banner and Recommended Gear card at phone, folded and unfolded widths")
+    func renderFeaturedPartner() throws {
+        let container = try makeContainer()
+        for dark in [false, true] {
+            try render("more", MoreView(), container: container, geometries: [Self.phone, Self.foldedGear, Self.unfoldedGear], dark: dark)
+            try render("recommended-gear", RecommendedGearView(), container: container,
+                       geometries: [Self.phone, Self.foldedGear, Self.unfoldedGear], dark: dark)
+        }
+        try render("recommended-gear-ax2", RecommendedGearView().environment(\.dynamicTypeSize, .accessibility2),
+                   container: container, geometries: [Self.phone])
+    }
 }

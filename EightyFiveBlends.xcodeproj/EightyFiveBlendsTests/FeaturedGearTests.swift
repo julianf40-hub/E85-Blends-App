@@ -446,11 +446,37 @@ struct FeaturedGearTests {
 
     // MARK: - Badges
 
-    @Test("The neutral brand badge never says Sponsor; the RVP badge does")
+    @Test("The neutral brand badge says Featured Brand; the RVP badge says Featured Partner, never Sponsor")
     func badges_matchTheRelationship() {
         #expect(FeaturedGearPage.brandBadgeTitle == "Featured Brand")
-        #expect(FeaturedGearPage.sponsorBadgeTitle == "Sponsor")
+        #expect(FeaturedGearPage.sponsorBadgeTitle == "Featured Partner")
+        #expect(FeaturedGearPage.sponsorBadgeTitle.lowercased().contains("sponsor") == false)
         Self.assertAvoids(Self.relationshipClaims, in: [FeaturedGearPage.brandBadgeTitle])
+    }
+
+    // MARK: - Featured Partner label (2.4.2)
+
+    @Test("RVP Supply does not pay for its placement: the More banner says Featured Partner, not Sponsored by")
+    func moreBanner_isFeaturedPartner() throws {
+        let banner = try #require(GearContent.bundled.moreSponsor)
+        #expect(banner.title == "Featured Partner: RVP Supply")
+        #expect(banner.accessibilityHint == "Opens the RVP Supply website")
+        // Card content, destinations and links are unchanged.
+        #expect(banner.homepageURL == RVPSupplyDestination.homepage)
+    }
+
+    @Test("No user-facing RVP Supply string says Sponsor or Sponsored")
+    func rvpSupplyStrings_neverSayPaidSponsorship() throws {
+        let banner = try #require(GearContent.bundled.moreSponsor)
+        var strings = [banner.title, banner.subtitle, banner.accessibilityHint,
+                       FeaturedGearPage.sponsorBadgeTitle,
+                       FeaturedBrand.rvpSupplyWheels.sponsorHeaderAccessibilityLabel(position: 1, total: 2),
+                       RVPWheelProduct.footnote]
+        strings += Self.brandCopy(.rvpSupplyWheels)
+        strings += RVPWheelProduct.catalog.flatMap { Self.productCopy($0) }
+        for text in strings {
+            #expect(text.lowercased().contains("sponsor") == false, "\(text)")
+        }
     }
 
     // MARK: - Every destination
@@ -492,11 +518,12 @@ struct FeaturedGearTests {
         )
     }
 
-    @Test("The RVP sponsor header says Sponsor and its position, and claims no partnership or offer")
+    @Test("The RVP header says Featured Partner and its position, and claims no sponsorship or offer")
     func rvpSupplyAccessibilityHeader_identifiesSponsorAndPosition() {
         let label = FeaturedBrand.rvpSupplyWheels.sponsorHeaderAccessibilityLabel(position: 2, total: 2)
 
-        #expect(label.hasPrefix("RVP Supply. Sponsor."))
+        #expect(label.hasPrefix("RVP Supply. Featured Partner."))
+        #expect(label.lowercased().contains("sponsor") == false)
         #expect(label.contains("Featured card 2 of 2."))
         Self.assertAvoids(["official partner", "affiliate", "exclusive", "endorse"] + Self.unsupportedClaims, in: [label])
     }

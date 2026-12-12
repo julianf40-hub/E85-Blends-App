@@ -195,7 +195,7 @@ struct MoreView: View {
                             MoreGroupedCard {
                                 MoreNavigationRow(
                                     title: "About",
-                                    subtitle: "What 85Blends is, who it is for, and sponsor info.",
+                                    subtitle: "What 85Blends is and who it is for.",
                                     systemImage: "info.circle",
                                     tint: AppTheme.Colors.accentYellow
                                 ) {

@@ -390,7 +390,7 @@ nonisolated enum GearPartnerApproval {
 
 // MARK: - Resolved presentation content
 
-/// The More screen's sponsor banner. The "Sponsored by" disclosure is fixed app copy; only the
+/// The More screen's partner banner. The "Featured Partner" label is fixed app copy; only the
 /// subtitle and the homepage link come from the catalog.
 struct MoreSponsorBanner {
     let brandID: String
@@ -398,7 +398,8 @@ struct MoreSponsorBanner {
     let subtitle: String
     let homepageURL: URL?
 
-    var title: String { "Sponsored by \(name)" }
+    /// RVP Supply does not pay for this placement, so it is labelled "Featured Partner" (2.4.2), not "Sponsored by".
+    var title: String { "Featured Partner: \(name)" }
     var accessibilityHint: String { "Opens the \(name) website" }
 }
 
