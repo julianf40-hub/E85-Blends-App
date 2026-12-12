@@ -1407,7 +1407,7 @@ struct AtThePumpView: View {
                     case .noMatch:
                         stationContextMessage(
                             title: "No Nearby E85 Station Found",
-                            message: "No saved or recently discovered E85 station was close enough to identify automatically."
+                            message: "No saved or recent E85 station matched here."
                         )
                     case .locationUnavailable:
                         stationContextMessage(

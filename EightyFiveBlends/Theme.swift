@@ -180,13 +180,13 @@ enum AppTheme {
         }
 
         static var textSecondary: Color {
-            // Light: #667085 — calm slate for body copy.
-            dynamic(light: Color(red: 0.400, green: 0.439, blue: 0.522), dark: Color(red: 0.61, green: 0.69, blue: 0.79), oled: Color(red: 0.60, green: 0.69, blue: 0.80))
+            // Light: #4F5A70 — calm slate for body copy (2.4.2: darkened for contrast; was #667085).
+            dynamic(light: LightTextPalette.secondary, dark: Color(red: 0.61, green: 0.69, blue: 0.79), oled: Color(red: 0.60, green: 0.69, blue: 0.80))
         }
 
         static var textMuted: Color {
-            // Light: #8A95A5 — muted slate for hints/captions.
-            dynamic(light: Color(red: 0.541, green: 0.584, blue: 0.647), dark: Color(red: 0.42, green: 0.52, blue: 0.62), oled: Color(red: 0.40, green: 0.50, blue: 0.60))
+            // Light: #667085 — muted slate for hints/captions (2.4.2: was #8A95A5, 3.0:1 on white; now 4.9:1).
+            dynamic(light: LightTextPalette.muted, dark: Color(red: 0.42, green: 0.52, blue: 0.62), oled: Color(red: 0.40, green: 0.50, blue: 0.60))
         }
 
         static var darkBlue: Color { textMuted }
@@ -411,4 +411,15 @@ final class AccentThemeStore {
         current = theme
         UserDefaults.standard.set(theme.rawValue, forKey: AppPreferenceKey.accentTheme)
     }
+}
+
+
+/// 85Blends 2.4.2 — light-mode secondary and muted text. Muted text was #8A95A5 (3.0:1 on white, 2.8:1 on the page
+/// background), below the 4.5:1 minimum for small text; secondary text moves one step darker to keep the hierarchy.
+/// Exposed as plain RGB so the contrast can be pinned by tests.
+enum LightTextPalette {
+    static let secondaryRGB: (r: Double, g: Double, b: Double) = (0.310, 0.353, 0.439)
+    static let mutedRGB: (r: Double, g: Double, b: Double) = (0.400, 0.439, 0.522)
+    static var secondary: Color { Color(red: secondaryRGB.r, green: secondaryRGB.g, blue: secondaryRGB.b) }
+    static var muted: Color { Color(red: mutedRGB.r, green: mutedRGB.g, blue: mutedRGB.b) }
 }
