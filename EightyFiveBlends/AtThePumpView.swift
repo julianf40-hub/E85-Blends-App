@@ -1387,6 +1387,9 @@ struct AtThePumpView: View {
 
     // MARK: - Station context
 
+    /// 85Blends 2.4.2 — shortened no-station message (was "…was close enough to identify automatically.").
+    static let noMatchStationMessage = "No saved or recent E85 station matched here."
+
     private var stationContextCard: some View {
         AppCard {
             VStack(alignment: .leading, spacing: 12) {
@@ -1407,7 +1410,7 @@ struct AtThePumpView: View {
                     case .noMatch:
                         stationContextMessage(
                             title: "No Nearby E85 Station Found",
-                            message: "No saved or recent E85 station matched here."
+                            message: Self.noMatchStationMessage
                         )
                     case .locationUnavailable:
                         stationContextMessage(
