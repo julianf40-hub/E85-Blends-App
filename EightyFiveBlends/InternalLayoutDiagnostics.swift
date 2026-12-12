@@ -3,14 +3,18 @@
 //  EightyFiveBlends
 //
 //  85Blends 2.4.2 — INTERNAL_BUILD-only layout diagnostics for the physical iPhone Duo. The whole file is compiled out
-//  of Debug and Release. It changes no layout, orientation, device family or breakpoint: it only observes.
+//  of Debug and Release (there, `.layoutDiagnosticsScreen(_:sheet:)` is an inlined no-op, see AdaptiveLayout.swift).
+//  It changes no layout, orientation, device family or breakpoint: it only observes.
 //
-//  What it records (on every distinct change, so a fold / unfold / rotation each produce a line):
-//    * the window's actual size (full window, ignoring safe areas) and the safe-area insets
-//    * horizontal / vertical size class, Dynamic Type size, interface orientation, idiom, scale
-//    * the scene's screen bounds vs the window bounds (a mismatch means letterboxing / compatibility scaling)
-//    * the two-column threshold for the current text size, and the width the adaptive containers were ACTUALLY given
-//      (reported by AdaptiveColumnsLayout / ReadableWidthLayout) with the layout they actually chose
+//  Phase 3C revision. Every value is MEASURED; nothing is estimated:
+//    * kind "window": the window's size, its REAL safe-area insets (read from UIWindow — the Phase 3B version read them
+//      inside an .ignoresSafeArea() GeometryReader, which always reports 0), size classes, Dynamic Type, orientation,
+//      screen vs window bounds (letterboxing), scale.
+//    * kind "screen": one record per labelled screen (`.layoutDiagnosticsScreen("calculator")`, sheet or tab): the
+//      screen's own size and safe-area insets as laid out, size classes and Dynamic Type in that screen's environment,
+//      the window it is in, and — attributed to THAT screen through the environment — the width AdaptiveColumnsLayout /
+//      ReadableWidthLayout were really proposed and the layout they chose. The Phase 3B "content ≈ window − 32" estimate
+//      and its derived layout are removed: they overstated the width by the horizontal safe area.
 //
 //  Output: a small badge (tap = details, tap again = hide to a dot, tap the dot = show), `os.Logger`
 //  (subsystem = bundle id, category "layout-diagnostics") and Documents/layout-diagnostics.jsonl (one JSON object per
@@ -22,32 +26,92 @@ import SwiftUI
 import UIKit
 import os
 
-/// Receives what the adaptive containers were actually given. Lock-protected; touched from layout passes.
-nonisolated final class InternalLayoutRecorder: @unchecked Sendable {
-    static let shared = InternalLayoutRecorder()
-    private let lock = NSLock()
-    private var columnsWidth: Double?
-    private var columnsExpanded: Bool?
-    private var readableGiven: Double?
+// MARK: - Screen attribution
 
-    func recordColumns(width: Double, expanded: Bool) {
-        lock.lock(); columnsWidth = width; columnsExpanded = expanded; lock.unlock()
-    }
+private struct InternalLayoutScreenKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
 
-    func recordReadable(width: Double) {
-        lock.lock(); readableGiven = width; lock.unlock()
-    }
-
-    func latest() -> (columnsWidth: Double?, columnsExpanded: Bool?, readableWidth: Double?) {
-        lock.lock(); defer { lock.unlock() }
-        return (columnsWidth, columnsExpanded, readableGiven)
+extension EnvironmentValues {
+    /// The diagnostics label of the screen a view belongs to (nil = unlabelled).
+    var internalLayoutScreen: String? {
+        get { self[InternalLayoutScreenKey.self] }
+        set { self[InternalLayoutScreenKey.self] = newValue }
     }
 }
 
-struct InternalLayoutSample: Codable, Equatable {
+/// `ReadableWidthLayout` with the current screen's label, so its proposal is attributed to that screen.
+struct InternalReadableWidthHost<Content: View>: View {
+    @Environment(\.internalLayoutScreen) private var screen
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ReadableWidthLayout(diagnosticsScreen: screen) { content }
+    }
+}
+
+// MARK: - Recorder
+
+/// What the adaptive containers were actually given, per screen. Lock-protected; touched from layout passes.
+nonisolated final class InternalLayoutRecorder: @unchecked Sendable {
+    struct ContainerValues: Equatable, Sendable {
+        var columnsWidth: Double?
+        var columnsExpanded: Bool?
+        var readableWidth: Double?
+    }
+
+    static let shared = InternalLayoutRecorder()
+    private let lock = NSLock()
+    private var values: [String: ContainerValues] = [:]
+
+    private static func key(_ screen: String?) -> String { screen ?? "unlabelled" }
+
+    func recordColumns(screen: String?, width: Double, expanded: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        values[Self.key(screen), default: ContainerValues()].columnsWidth = width
+        values[Self.key(screen), default: ContainerValues()].columnsExpanded = expanded
+    }
+
+    func recordReadable(screen: String?, width: Double) {
+        lock.lock(); defer { lock.unlock() }
+        values[Self.key(screen), default: ContainerValues()].readableWidth = width
+    }
+
+    func values(for screen: String?) -> ContainerValues {
+        lock.lock(); defer { lock.unlock() }
+        return values[Self.key(screen)] ?? ContainerValues()
+    }
+
+    func reset() {
+        lock.lock(); values = [:]; lock.unlock()
+    }
+}
+
+// MARK: - Samples
+
+private func fmt(_ v: Double) -> String {
+    v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(v)) : String(format: "%.1f", v)
+}
+
+struct InternalLayoutInsets: Codable, Equatable {
+    var top: Double, leading: Double, bottom: Double, trailing: Double
+
+    init(_ insets: EdgeInsets) {
+        top = Double(insets.top); leading = Double(insets.leading); bottom = Double(insets.bottom); trailing = Double(insets.trailing)
+    }
+
+    init(_ insets: UIEdgeInsets) {
+        top = Double(insets.top); leading = Double(insets.left); bottom = Double(insets.bottom); trailing = Double(insets.right)
+    }
+
+    var compact: String { "T\(fmt(top)) L\(fmt(leading)) B\(fmt(bottom)) R\(fmt(trailing))" }
+}
+
+struct InternalWindowSample: Codable, Equatable {
+    var kind = "window"
     var windowWidth: Double
     var windowHeight: Double
-    var safeTop: Double, safeLeading: Double, safeBottom: Double, safeTrailing: Double
+    var windowSafeArea: InternalLayoutInsets
     var horizontalSizeClass: String
     var verticalSizeClass: String
     var dynamicType: String
@@ -58,17 +122,27 @@ struct InternalLayoutSample: Codable, Equatable {
     var screenHeight: Double
     var nativeWidthPx: Double
     var nativeHeightPx: Double
-    var sceneWidth: Double
-    var sceneHeight: Double
     var letterboxed: Bool
-    var assumedContentWidth: Double          // window width minus the screens' 16 pt margins (derived)
-    var twoColumnThreshold: Double?          // content width needed for two columns at this text size
-    var derivedLayout: String                // policy applied to assumedContentWidth
-    var actualColumnsWidth: Double?          // width AdaptiveColumnsLayout was really given (last screen laid out)
-    var actualColumnsLayout: String?         // compact / expanded as really chosen
-    var actualReadableWidth: Double?         // width ReadableWidthLayout was really given
     var supportedOrientations: [String]
     var deviceFamilyKeys: [Int]
+}
+
+struct InternalScreenSample: Codable, Equatable {
+    var kind = "screen"
+    var screen: String
+    var presentation: String                 // "primary-window" (a tab screen) or "sheet"
+    var windowWidth: Double
+    var windowHeight: Double
+    var screenWidth: Double                  // this screen's own laid-out size (inside its safe area)
+    var screenHeight: Double
+    var screenSafeArea: InternalLayoutInsets // safe-area insets this screen sees
+    var horizontalSizeClass: String
+    var verticalSizeClass: String
+    var dynamicType: String
+    var twoColumnThreshold: Double?          // content width needed for two columns at this text size
+    var columnsProposedWidth: Double?        // width AdaptiveColumnsLayout was really proposed on this screen
+    var columnsLayout: String?               // compact / expanded as really chosen on this screen
+    var readableProposedWidth: Double?       // width ReadableWidthLayout was really proposed on this screen
 }
 
 @MainActor
@@ -76,7 +150,7 @@ private enum InternalLayoutLog {
     static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "internal", category: "layout-diagnostics")
     static let maxBytes = 512 * 1024
 
-    static func write(_ sample: InternalLayoutSample) {
+    static func write(_ sample: some Encodable) {
         guard let data = try? JSONEncoder().encode(sample), let line = String(data: data, encoding: .utf8) else { return }
         logger.notice("\(line, privacy: .public)")
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
@@ -95,13 +169,113 @@ private enum InternalLayoutLog {
     }
 }
 
+/// The latest record of each screen, for the badge. Main-actor only.
+@MainActor @Observable
+final class InternalLayoutBoard {
+    static let shared = InternalLayoutBoard()
+    var screens: [String: InternalScreenSample] = [:]
+    var lastScreen: String?
+}
+
+@MainActor
+private enum InternalWindowReader {
+    static var activeScene: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    }
+
+    static var window: UIWindow? {
+        guard let scene = activeScene else { return nil }
+        return scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
+    }
+}
+
+private func sizeClassName(_ value: UserInterfaceSizeClass?) -> String {
+    switch value {
+    case .regular: "regular"
+    case .compact: "compact"
+    default: "nil"
+    }
+}
+
+private extension Double {
+    func rounded1() -> Double { (self * 10).rounded() / 10 }
+}
+
+// MARK: - Screen label
+
+nonisolated struct InternalScreenGeometry: Equatable, Sendable {
+    var size: CGSize
+    var safeArea: EdgeInsets
+}
+
+private struct InternalLayoutScreenModifier: ViewModifier {
+    let screen: String
+    let sheet: Bool
+
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var geometry: InternalScreenGeometry?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.internalLayoutScreen, screen)
+            .onGeometryChange(for: InternalScreenGeometry.self) {
+                InternalScreenGeometry(size: $0.size, safeArea: $0.safeAreaInsets)
+            } action: {
+                geometry = $0
+                refresh()
+            }
+            .task(id: screen) {
+                // Container widths are reported from layout passes; poll lightly so they reach the log.
+                while Task.isCancelled == false {
+                    try? await Task.sleep(for: .milliseconds(750))
+                    refresh()
+                }
+            }
+    }
+
+    private func refresh() {
+        guard let geometry else { return }
+        let window = InternalWindowReader.window?.bounds.size ?? .zero
+        let containers = InternalLayoutRecorder.shared.values(for: screen)
+        let sample = InternalScreenSample(
+            screen: screen, presentation: sheet ? "sheet" : "primary-window",
+            windowWidth: Double(window.width), windowHeight: Double(window.height),
+            screenWidth: Double(geometry.size.width).rounded1(), screenHeight: Double(geometry.size.height).rounded1(),
+            screenSafeArea: InternalLayoutInsets(geometry.safeArea),
+            horizontalSizeClass: sizeClassName(horizontal), verticalSizeClass: sizeClassName(vertical),
+            dynamicType: String(describing: dynamicType),
+            twoColumnThreshold: AdaptiveLayoutPolicy.twoColumnThreshold(for: dynamicType).map(Double.init),
+            columnsProposedWidth: containers.columnsWidth?.rounded1(),
+            columnsLayout: containers.columnsExpanded.map { $0 ? "expanded" : "compact" },
+            readableProposedWidth: containers.readableWidth?.rounded1())
+        let board = InternalLayoutBoard.shared
+        guard board.screens[screen] != sample else { return }
+        board.screens[screen] = sample
+        board.lastScreen = screen
+        InternalLayoutLog.write(sample)
+    }
+}
+
+extension View {
+    /// INTERNAL_BUILD only: labels this screen for the layout diagnostics (an inlined no-op in Debug and Release).
+    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false) -> some View {
+        modifier(InternalLayoutScreenModifier(screen: screen, sheet: sheet))
+    }
+}
+
+// MARK: - Window sample and badge
+
 private struct InternalLayoutDiagnosticsModifier: ViewModifier {
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.verticalSizeClass) private var vertical
     @Environment(\.dynamicTypeSize) private var dynamicType
 
-    @State private var sample: InternalLayoutSample?
+    @State private var sample: InternalWindowSample?
     @State private var mode = 0   // 0 summary, 1 details, 2 hidden dot
+    private var board: InternalLayoutBoard { .shared }
 
     func body(content: Content) -> some View {
         content
@@ -109,16 +283,16 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
                         Color.clear
-                            .onChange(of: key(proxy), initial: true) { _, _ in refresh(proxy) }
+                            .onChange(of: proxy.size, initial: true) { _, _ in refresh() }
                             .task {
                                 while Task.isCancelled == false {
                                     try? await Task.sleep(for: .milliseconds(750))
-                                    refresh(proxy)
+                                    refresh()
                                 }
                             }
                         badge
-                            .padding(.leading, proxy.safeAreaInsets.leading + 6)
-                            .padding(.top, proxy.safeAreaInsets.top + 2)
+                            .padding(.leading, (sample?.windowSafeArea.leading ?? 0) + 6)
+                            .padding(.top, (sample?.windowSafeArea.top ?? 0) + 2)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
@@ -126,27 +300,23 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
             }
     }
 
-    private func key(_ proxy: GeometryProxy) -> [Double] {
-        [proxy.size.width, proxy.size.height, proxy.safeAreaInsets.top, proxy.safeAreaInsets.leading,
-         proxy.safeAreaInsets.bottom, proxy.safeAreaInsets.trailing, Double(dynamicType.hashValue),
-         horizontal == .regular ? 1 : 0, vertical == .regular ? 1 : 0]
-    }
-
     @ViewBuilder private var badge: some View {
         if let s = sample {
+            let current = board.lastScreen.flatMap { board.screens[$0] }
             switch mode {
             case 2:
                 Circle().fill(.black.opacity(0.55)).frame(width: 14, height: 14)
                     .onTapGesture { mode = 0 }
             case 1:
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("window \(f(s.windowWidth))×\(f(s.windowHeight)) pt  \(s.orientation)")
-                    Text("screen \(f(s.screenWidth))×\(f(s.screenHeight)) pt @\(f(s.scale))x  px \(f(s.nativeWidthPx))×\(f(s.nativeHeightPx))")
-                    Text("scene \(f(s.sceneWidth))×\(f(s.sceneHeight))  letterboxed=\(s.letterboxed ? "YES" : "no")")
-                    Text("safe T\(f(s.safeTop)) L\(f(s.safeLeading)) B\(f(s.safeBottom)) R\(f(s.safeTrailing))")
-                    Text("size H=\(s.horizontalSizeClass) V=\(s.verticalSizeClass)  \(s.dynamicType)")
-                    Text("content≈\(f(s.assumedContentWidth)) thr=\(s.twoColumnThreshold.map(f) ?? "n/a") → \(s.derivedLayout)")
-                    Text("actual cols=\(s.actualColumnsWidth.map(f) ?? "–") \(s.actualColumnsLayout ?? "–")  readable=\(s.actualReadableWidth.map(f) ?? "–")")
+                    Text("window \(fmt(s.windowWidth))×\(fmt(s.windowHeight)) \(s.orientation) letterboxed=\(s.letterboxed ? "YES" : "no")")
+                    Text("window safe \(s.windowSafeArea.compact)")
+                    Text("screen \(fmt(s.screenWidth))×\(fmt(s.screenHeight)) @\(fmt(s.scale))x H=\(s.horizontalSizeClass) V=\(s.verticalSizeClass) \(s.dynamicType)")
+                    ForEach(board.screens.keys.sorted(), id: \.self) { key in
+                        if let r = board.screens[key] {
+                            Text("\(r.screen)[\(r.presentation == "sheet" ? "sheet" : "win")] \(fmt(r.screenWidth))×\(fmt(r.screenHeight)) safe \(r.screenSafeArea.compact) cols=\(r.columnsProposedWidth.map(fmt) ?? "–") \(r.columnsLayout ?? "–") rd=\(r.readableProposedWidth.map(fmt) ?? "–")")
+                        }
+                    }
                     Text("tap: hide").foregroundStyle(.secondary)
                 }
                 .font(.system(size: 9, design: .monospaced))
@@ -155,7 +325,7 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
                 .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 8))
                 .onTapGesture { mode = 2 }
             default:
-                Text("\(f(s.windowWidth))×\(f(s.windowHeight)) \(s.actualColumnsLayout ?? s.derivedLayout)")
+                Text(summary(s, current))
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -165,46 +335,33 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
         }
     }
 
-    private func f(_ v: Double) -> String {
-        v.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(v)) : String(format: "%.1f", v)
+    private func summary(_ s: InternalWindowSample, _ current: InternalScreenSample?) -> String {
+        var text = "\(fmt(s.windowWidth))×\(fmt(s.windowHeight))"
+        if let current {
+            text += " \(current.screen) \(current.columnsProposedWidth.map(fmt) ?? fmt(current.screenWidth)) \(current.columnsLayout ?? "")"
+        }
+        return text
     }
 
-    private func refresh(_ proxy: GeometryProxy) {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive } ??
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    private func refresh() {
+        let scene = InternalWindowReader.activeScene
+        let window = InternalWindowReader.window
         let screen = scene?.screen
-        let windowBounds = scene?.windows.first?.bounds ?? .zero
+        let windowBounds = window?.bounds ?? .zero
         let screenBounds = screen?.bounds ?? .zero
-        let geometry = scene?.effectiveGeometry
-        let sceneSize = geometry?.coordinateSpace.bounds.size ?? windowBounds.size
-        let window = proxy.size
-        let contentWidth = max(window.width - 32, 0)
-        let policy = AdaptiveLayoutPolicy.layoutClass(forContentWidth: contentWidth, dynamicTypeSize: dynamicType)
-        let actual = InternalLayoutRecorder.shared.latest()
-        let orientations = (Bundle.main.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations") as? [String]) ?? []
-        let families = (Bundle.main.object(forInfoDictionaryKey: "UIDeviceFamily") as? [Int]) ?? []
-        let next = InternalLayoutSample(
-            windowWidth: window.width.rounded(toPlaces: 1), windowHeight: window.height.rounded(toPlaces: 1),
-            safeTop: proxy.safeAreaInsets.top, safeLeading: proxy.safeAreaInsets.leading,
-            safeBottom: proxy.safeAreaInsets.bottom, safeTrailing: proxy.safeAreaInsets.trailing,
-            horizontalSizeClass: horizontal == .regular ? "regular" : (horizontal == .compact ? "compact" : "nil"),
-            verticalSizeClass: vertical == .regular ? "regular" : (vertical == .compact ? "compact" : "nil"),
+        let next = InternalWindowSample(
+            windowWidth: Double(windowBounds.width), windowHeight: Double(windowBounds.height),
+            windowSafeArea: InternalLayoutInsets(window?.safeAreaInsets ?? .zero),
+            horizontalSizeClass: sizeClassName(horizontal), verticalSizeClass: sizeClassName(vertical),
             dynamicType: String(describing: dynamicType),
-            orientation: Self.name(of: geometry?.interfaceOrientation ?? scene?.interfaceOrientation ?? .unknown),
+            orientation: Self.name(of: scene?.effectiveGeometry.interfaceOrientation ?? .unknown),
             idiom: Self.name(of: UIDevice.current.userInterfaceIdiom),
             scale: Double(screen?.scale ?? 0),
             screenWidth: Double(screenBounds.width), screenHeight: Double(screenBounds.height),
             nativeWidthPx: Double(screen?.nativeBounds.width ?? 0), nativeHeightPx: Double(screen?.nativeBounds.height ?? 0),
-            sceneWidth: Double(sceneSize.width), sceneHeight: Double(sceneSize.height),
             letterboxed: abs(windowBounds.width - screenBounds.width) > 0.5 || abs(windowBounds.height - screenBounds.height) > 0.5,
-            assumedContentWidth: contentWidth.rounded(toPlaces: 1),
-            twoColumnThreshold: AdaptiveLayoutPolicy.twoColumnThreshold(for: dynamicType).map(Double.init),
-            derivedLayout: policy == .expanded ? "expanded" : "compact",
-            actualColumnsWidth: actual.columnsWidth?.rounded(toPlaces: 1),
-            actualColumnsLayout: actual.columnsExpanded.map { $0 ? "expanded" : "compact" },
-            actualReadableWidth: actual.readableWidth?.rounded(toPlaces: 1),
-            supportedOrientations: orientations, deviceFamilyKeys: families)
+            supportedOrientations: (Bundle.main.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations") as? [String]) ?? [],
+            deviceFamilyKeys: (Bundle.main.object(forInfoDictionaryKey: "UIDeviceFamily") as? [Int]) ?? [])
         guard next != sample else { return }
         sample = next
         InternalLayoutLog.write(next)
@@ -231,16 +388,6 @@ private struct InternalLayoutDiagnosticsModifier: ViewModifier {
         default: "unspecified"
         }
     }
-}
-
-private extension Double {
-    func rounded(toPlaces places: Int) -> Double {
-        let m = pow(10.0, Double(places)); return (self * m).rounded() / m
-    }
-}
-
-private extension CGFloat {
-    func rounded(toPlaces places: Int) -> Double { Double(self).rounded(toPlaces: places) }
 }
 
 extension View {

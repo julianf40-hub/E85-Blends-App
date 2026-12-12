@@ -139,6 +139,7 @@ struct ContentView: View {
                     // regardless of selection, so this is the only reliable signal for "is
                     // Calculator actually the one on screen right now."
                     CalculatorView(isActiveTab: selectedTab == .calculator)
+                        .layoutDiagnosticsScreen("calculator")
                     .tabItem {
                         Label("Calculator", systemImage: "fuelpump")
                     }
@@ -160,6 +161,7 @@ struct ContentView: View {
                     // preferences — they're never read, or mutated, while in Simple Mode.
                     if visibleTabs.contains(.garage) {
                         GarageView()
+                            .layoutDiagnosticsScreen("garage")
                             .tabItem {
                                 Label("Garage", systemImage: "car.fill")
                             }
@@ -168,6 +170,7 @@ struct ContentView: View {
 
                     if visibleTabs.contains(.reminders) {
                         RemindersView()
+                            .layoutDiagnosticsScreen("reminders")
                             .tabItem {
                                 Label("Reminders", systemImage: "bell.badge")
                             }
@@ -175,6 +178,7 @@ struct ContentView: View {
                     }
 
                     MoreView()
+                        .layoutDiagnosticsScreen("more")
                         .tabItem {
                             Label("More", systemImage: "ellipsis.circle.fill")
                         }

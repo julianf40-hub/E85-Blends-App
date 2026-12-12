@@ -87,6 +87,9 @@ struct AdaptiveColumns<Primary: View, Secondary: View>: View {
     @ViewBuilder var secondary: Secondary
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if INTERNAL_BUILD
+    @Environment(\.internalLayoutScreen) private var diagnosticsScreen
+    #endif
 
     init(spacing: CGFloat, @ViewBuilder primary: () -> Primary, @ViewBuilder secondary: () -> Secondary) {
         self.spacing = spacing
@@ -95,7 +98,12 @@ struct AdaptiveColumns<Primary: View, Secondary: View>: View {
     }
 
     var body: some View {
-        AdaptiveColumnsLayout(spacing: spacing, dynamicTypeSize: dynamicTypeSize) {
+        #if INTERNAL_BUILD
+        let layout = AdaptiveColumnsLayout(spacing: spacing, dynamicTypeSize: dynamicTypeSize, diagnosticsScreen: diagnosticsScreen)
+        #else
+        let layout = AdaptiveColumnsLayout(spacing: spacing, dynamicTypeSize: dynamicTypeSize)
+        #endif
+        return layout {
             VStack(alignment: .leading, spacing: spacing) { primary }
             VStack(alignment: .leading, spacing: spacing) { secondary }
         }
@@ -112,6 +120,9 @@ struct AdaptiveColumns<Primary: View, Secondary: View>: View {
 struct AdaptiveColumnsLayout: Layout {
     var spacing: CGFloat
     var dynamicTypeSize: DynamicTypeSize
+    #if INTERNAL_BUILD
+    var diagnosticsScreen: String? = nil
+    #endif
 
     func layoutClass(for proposal: ProposedViewSize) -> AdaptiveLayoutClass {
         AdaptiveLayoutPolicy.layoutClass(forContentWidth: proposal.width, dynamicTypeSize: dynamicTypeSize)
@@ -130,7 +141,8 @@ struct AdaptiveColumnsLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         #if INTERNAL_BUILD
-        InternalLayoutRecorder.shared.recordColumns(width: Double(bounds.width), expanded: layoutClass(for: proposal) == .expanded)
+        InternalLayoutRecorder.shared.recordColumns(screen: diagnosticsScreen, width: Double(bounds.width),
+                                                    expanded: layoutClass(for: proposal) == .expanded)
         #endif
         if layoutClass(for: proposal) == .expanded, proposal.width != nil, subviews.count == 2 {
             let frames = AdaptiveLayoutPolicy.columnFrames(forContentWidth: bounds.width)
@@ -157,6 +169,9 @@ struct AdaptiveColumnsLayout: Layout {
 /// than that (every iPhone today), the content is proposed and placed exactly as without this container.
 struct ReadableWidthLayout: Layout {
     var maximumWidth: CGFloat = AdaptiveLayoutPolicy.readableContentWidth
+    #if INTERNAL_BUILD
+    var diagnosticsScreen: String? = nil
+    #endif
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
@@ -168,7 +183,7 @@ struct ReadableWidthLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let content = subviews.first else { return }
         #if INTERNAL_BUILD
-        if let given = proposal.width { InternalLayoutRecorder.shared.recordReadable(width: Double(given)) }
+        if let given = proposal.width { InternalLayoutRecorder.shared.recordReadable(screen: diagnosticsScreen, width: Double(given)) }
         #endif
         guard let width = proposal.width, width > maximumWidth else {
             content.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
@@ -182,6 +197,18 @@ struct ReadableWidthLayout: Layout {
 extension View {
     /// Keeps this single-column content at a readable width on wide windows; unchanged on compact widths.
     func adaptiveReadableWidth() -> some View {
+        #if INTERNAL_BUILD
+        InternalReadableWidthHost { self }
+        #else
         ReadableWidthLayout { self }
+        #endif
     }
 }
+
+#if !INTERNAL_BUILD
+extension View {
+    /// Layout diagnostics screen label: an inlined no-op outside INTERNAL_BUILD (see InternalLayoutDiagnostics.swift).
+    @inline(__always)
+    func layoutDiagnosticsScreen(_ screen: String, sheet: Bool = false) -> Self { self }
+}
+#endif
