@@ -47,6 +47,11 @@ final class ReminderCompletionRecord {
     var resultingDueMileage: Int?
     var resultingDueDate: Date?
     var resultingIsCompleted: Bool = false
+    // 2.4.2: whether each target was switched on before this completion. A completion of a recurring reminder switches off
+    // a target that has no repeat interval, and undo turns it back on. nil (every record written before 2.4.2) means
+    // "unchanged": undo leaves the switches as they are. Optional, so existing records migrate without a default.
+    var priorMileageEnabled: Bool?
+    var priorDateEnabled: Bool?
 
     init(
         reminderTitle: String = "",
@@ -64,7 +69,9 @@ final class ReminderCompletionRecord {
         priorCompletedMileage: Int? = nil,
         resultingDueMileage: Int? = nil,
         resultingDueDate: Date? = nil,
-        resultingIsCompleted: Bool = false
+        resultingIsCompleted: Bool = false,
+        priorMileageEnabled: Bool? = nil,
+        priorDateEnabled: Bool? = nil
     ) {
         self.reminderTitle = reminderTitle
         self.vehicleName = vehicleName
@@ -82,6 +89,8 @@ final class ReminderCompletionRecord {
         self.resultingDueMileage = resultingDueMileage
         self.resultingDueDate = resultingDueDate
         self.resultingIsCompleted = resultingIsCompleted
+        self.priorMileageEnabled = priorMileageEnabled
+        self.priorDateEnabled = priorDateEnabled
     }
 }
 
@@ -91,5 +100,20 @@ extension ReminderCompletionRecord {
     /// load with an empty reminderIdentifier and must never be treated as undo-capable.
     var hasUndoMetadata: Bool {
         reminderIdentifier.isEmpty == false
+    }
+}
+
+extension MaintenanceReminder {
+    /// Puts the reminder back to the schedule `record` captured before its completion (the undo of the latest completion).
+    /// The caller has already confirmed this is the newest, undo-capable record and the reminder still matches its result.
+    func restoreBeforeCompletion(from record: ReminderCompletionRecord) {
+        dueMileage = record.priorDueMileage ?? dueMileage
+        dueDate = record.priorDueDate ?? dueDate
+        isCompleted = record.priorIsCompleted
+        completedAt = record.priorCompletedAt
+        completedMileage = record.priorCompletedMileage
+        // 2.4.2: turn back on a target the completion switched off. A record from before 2.4.2 has no value: unchanged.
+        if let priorMileageEnabled = record.priorMileageEnabled { mileageEnabled = priorMileageEnabled }
+        if let priorDateEnabled = record.priorDateEnabled { dateEnabled = priorDateEnabled }
     }
 }

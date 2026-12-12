@@ -67,6 +67,64 @@ enum ReminderScheduling {
         max(current, completionMileage)
     }
 
+    /// The reminder's schedule after one completion. See `completionOutcome`.
+    struct CompletionOutcome: Equatable {
+        var dueMileage: Int
+        var dueDate: Date
+        var mileageEnabled: Bool
+        var dateEnabled: Bool
+        /// True for a one-time reminder (nothing repeats), false when the reminder stays active for its next cycle.
+        var isCompleted: Bool
+    }
+
+    /// What completing a reminder does to its schedule (85Blends 2.4.2).
+    ///
+    /// A target that is on and has a positive repeat interval advances from the completion. A target that is on but has no
+    /// positive interval was a one-time target, and this completion served it: when the reminder keeps repeating, that
+    /// target is switched off. Before 2.4.2 it kept its old due value, so a recurring reminder with both targets but only
+    /// one interval was overdue again the moment it was completed, and after every later completion.
+    ///
+    /// A reminder repeats only through an *enabled* target with a positive interval. With none, it is a one-time reminder:
+    /// it completes and nothing else changes. The stored interval and due value of a switched-off target are kept (the
+    /// editor preserves them while a toggle is off); only the switch changes.
+    static func completionOutcome(
+        mileageEnabled: Bool,
+        dueMileage: Int,
+        repeatMileageInterval: Int,
+        dateEnabled: Bool,
+        dueDate: Date,
+        repeatDateIntervalDays: Int,
+        completionMileage: Int?,
+        completionDate: Date,
+        calendar: Calendar = .current
+    ) -> CompletionOutcome {
+        let repeatsByMileage = mileageEnabled && repeatMileageInterval > 0
+        let repeatsByDate = dateEnabled && repeatDateIntervalDays > 0
+
+        var outcome = CompletionOutcome(
+            dueMileage: dueMileage,
+            dueDate: dueDate,
+            mileageEnabled: mileageEnabled,
+            dateEnabled: dateEnabled,
+            isCompleted: true
+        )
+
+        guard repeatsByMileage || repeatsByDate else { return outcome }
+        outcome.isCompleted = false
+
+        if repeatsByMileage, let completionMileage,
+           let next = nextDueMileage(afterCompleting: completionMileage, repeatMileageInterval: repeatMileageInterval) {
+            outcome.dueMileage = next
+        }
+        if repeatsByDate,
+           let next = nextDueDate(afterCompleting: completionDate, repeatIntervalDays: repeatDateIntervalDays, calendar: calendar) {
+            outcome.dueDate = next
+        }
+        if mileageEnabled && repeatsByMileage == false { outcome.mileageEnabled = false }
+        if dateEnabled && repeatsByDate == false { outcome.dateEnabled = false }
+        return outcome
+    }
+
     /// True when `completionDate`'s calendar day is strictly after `asOf`'s calendar day.
     static func isFutureCompletionDate(_ completionDate: Date, asOf: Date = .now, calendar: Calendar = .current) -> Bool {
         calendar.startOfDay(for: completionDate) > calendar.startOfDay(for: asOf)

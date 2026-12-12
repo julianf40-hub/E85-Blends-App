@@ -639,9 +639,6 @@ struct RemindersView: View {
     }
 
     private func completeReminder(_ reminder: MaintenanceReminder, completionMileage: Int?, completionDate: Date) {
-        let repeatsMileage = reminder.repeatMileageInterval > 0
-        let repeatsDate = reminder.repeatDateIntervalDays > 0
-
         // Self-heal: a reminder created before 2.2.2 has no stable identity yet. Assign one now,
         // the first time it's needed, rather than a bulk migration — every completion from this
         // point on can be matched back to this exact reminder unambiguously, even if another
@@ -658,28 +655,27 @@ struct RemindersView: View {
         let priorCompletedAt = reminder.completedAt
         let priorCompletedMileage = reminder.completedMileage
 
-        if let completionMileage,
-           let nextDueMileage = ReminderScheduling.nextDueMileage(
-               afterCompleting: completionMileage,
-               repeatMileageInterval: reminder.repeatMileageInterval
-           ) {
-            reminder.dueMileage = nextDueMileage
-        }
+        let priorMileageEnabled = reminder.mileageEnabled
+        let priorDateEnabled = reminder.dateEnabled
 
-        if repeatsDate {
-            reminder.dueDate = ReminderScheduling.nextDueDate(
-                afterCompleting: completionDate,
-                repeatIntervalDays: reminder.repeatDateIntervalDays
-            ) ?? reminder.dueDate
-        }
-
-        if repeatsMileage || repeatsDate {
-            reminder.isCompleted = false
-            reminder.completedAt = completionDate
-        } else {
-            reminder.isCompleted = true
-            reminder.completedAt = completionDate
-        }
+        // 85Blends 2.4.2: a target without a repeat interval is switched off when the reminder repeats, so a completed
+        // service is never immediately overdue (see ReminderScheduling.completionOutcome).
+        let outcome = ReminderScheduling.completionOutcome(
+            mileageEnabled: reminder.mileageEnabled,
+            dueMileage: reminder.dueMileage,
+            repeatMileageInterval: reminder.repeatMileageInterval,
+            dateEnabled: reminder.dateEnabled,
+            dueDate: reminder.dueDate,
+            repeatDateIntervalDays: reminder.repeatDateIntervalDays,
+            completionMileage: completionMileage,
+            completionDate: completionDate
+        )
+        reminder.dueMileage = outcome.dueMileage
+        reminder.dueDate = outcome.dueDate
+        reminder.mileageEnabled = outcome.mileageEnabled
+        reminder.dateEnabled = outcome.dateEnabled
+        reminder.isCompleted = outcome.isCompleted
+        reminder.completedAt = completionDate
 
         reminder.completedMileage = completionMileage
 
@@ -719,7 +715,9 @@ struct RemindersView: View {
             priorCompletedMileage: priorCompletedMileage,
             resultingDueMileage: reminder.dueMileage,
             resultingDueDate: reminder.dueDate,
-            resultingIsCompleted: reminder.isCompleted
+            resultingIsCompleted: reminder.isCompleted,
+            priorMileageEnabled: priorMileageEnabled,
+            priorDateEnabled: priorDateEnabled
         )
         modelContext.insert(completionRecord)
 
@@ -856,12 +854,7 @@ struct RemindersView: View {
         // by the single modelContext.save() below — the restoration is never persisted without
         // the record deletion also succeeding, or vice versa.
         if context.classification == .undoLatestCompletion, let owningReminder = context.owningReminder {
-            let record = context.record
-            owningReminder.dueMileage = record.priorDueMileage ?? owningReminder.dueMileage
-            owningReminder.dueDate = record.priorDueDate ?? owningReminder.dueDate
-            owningReminder.isCompleted = record.priorIsCompleted
-            owningReminder.completedAt = record.priorCompletedAt
-            owningReminder.completedMileage = record.priorCompletedMileage
+            owningReminder.restoreBeforeCompletion(from: context.record)
             // Never lower the odometer — undoing a completion restores the reminder's schedule
             // only. A historical completion below the current odometer never advanced it in the
             // first place (see completeReminder/ReminderScheduling.advancedOdometer), so there
