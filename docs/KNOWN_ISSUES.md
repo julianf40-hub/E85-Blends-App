@@ -52,3 +52,6 @@ release (a new layout and interaction model, outside the 2.4.2 scope). See the 2
 ## 2.4.2 — Dark-mode muted text contrast
 
 Fixed in 2.4.2: Dark-mode muted text on elevated cards was 4.42:1 and is now 4.7:1 (Light and OLED Dark already passed 4.5:1).
+
+## 2.4.2 — Automated accessibility audit baseline
+`EightyFiveBlendsUITests` (scheme "EightyFiveBlends Accessibility", not part of the regular regression scheme) runs Apple's accessibility audit over Calculator, Stations, Garage, Reminders and More at default and the largest accessibility text size, and in Light, Dark and OLED. It fails on any NEW finding. These existing findings were recorded, not fixed, because the 2.4.2 scope is frozen: fixed-size screen titles and a few headers that do not scale with Dynamic Type (More, Garage, E85 Stations, Reminders, Add Reminder, SERVICE TRACKING and two explanatory lines), clipped text at the largest size on "SETTINGS & SUPPORT" and the Stations map hint, the Apple Maps "Legal" link hit area (system view), and a few secondary-text contrast notes on Search, Trip Planner, Preferences, Find Nearby E85, Add Vehicle and Add Reminder labels. Revisit after 2.4.2 together with the VoiceOver and large-text device results. Also future polish: compact Stations button text wrapping.

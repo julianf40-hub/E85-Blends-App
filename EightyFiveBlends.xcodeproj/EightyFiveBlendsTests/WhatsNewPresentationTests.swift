@@ -312,3 +312,42 @@ struct WhatsNewPresentationTests {
         #expect(parts.count == 3 && parts.allSatisfy { Int($0) != nil })
     }
 }
+
+/// 85Blends 2.4.2: the approved What's New content.
+struct ReleaseNotes242Tests {
+    @Test("The release notes are written for 2.4.2 with the approved headline, entries and closing lines")
+    func approvedContent() {
+        #expect(ReleaseNotes.highlightsVersion == "2.4.2")
+        #expect(ReleaseNotes.currentHeadline == "More room. More refinement.")
+        #expect(ReleaseNotes.currentHighlightItems.map(\.title) == [
+            "Optimized for iPhone Duo", "Showcase your Garage", "Improved Stations experience", "Easier on the eyes",
+        ])
+        #expect(ReleaseNotes.currentHighlightItems.map(\.detail) == [
+            "Enjoy layouts designed to make better use of your expanded display.",
+            "Improved vehicle photo framing keeps more of your car in view.",
+            "Refined station search and reporting, with local price saving during supported reporting restrictions.",
+            "Improved text readability across Light, Dark and OLED modes.",
+        ])
+        #expect(ReleaseNotes.currentClosingNote == "Plus additional reliability improvements and bug fixes.")
+        #expect(ReleaseNotes.currentThanks == "Thank you for supporting 85Blends!")
+    }
+
+    @Test("The About list shows the same content, one line per entry plus the closing note")
+    func aboutListMatches() {
+        let lines = ReleaseNotes.currentHighlights
+        #expect(lines.count == ReleaseNotes.currentHighlightItems.count + 1)
+        #expect(lines.first == "Optimized for iPhone Duo — Enjoy layouts designed to make better use of your expanded display.")
+        #expect(lines.last == ReleaseNotes.currentClosingNote)
+    }
+
+    @Test("A 2.4.2 user who has not seen the notes is shown them; one who has is not")
+    func presentation() {
+        func should(_ last: String) -> Bool {
+            WhatsNewPresentation.shouldPresent(currentAppVersion: "2.4.2", lastPresentedVersion: last, hasCompletedOnboarding: true,
+                                               onboardingJustCompletedThisLaunch: false, isRequiredConsentPresentationPending: false,
+                                               releaseNotesVersion: ReleaseNotes.highlightsVersion)
+        }
+        #expect(should("2.4.1"))
+        #expect(should("2.4.2") == false)
+    }
+}

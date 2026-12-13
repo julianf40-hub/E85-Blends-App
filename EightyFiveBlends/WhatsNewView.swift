@@ -27,7 +27,7 @@ struct WhatsNewView: View {
                     .tracking(1.4)
                     .foregroundStyle(AppTheme.Colors.textMuted)
 
-                Text(ReleaseNotes.currentHighlightsTitle)
+                Text(ReleaseNotes.currentHeadline)
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.Colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -35,18 +35,33 @@ struct WhatsNewView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(ReleaseNotes.currentHighlights, id: \.self) { highlight in
+                    ForEach(ReleaseNotes.currentHighlightItems, id: \.title) { highlight in
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(AppTheme.Colors.accentGreen)
                                 .accessibilityHidden(true)
 
-                            Text(highlight)
-                                .font(.subheadline)
-                                .foregroundStyle(AppTheme.Colors.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(highlight.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppTheme.Colors.textPrimary)
+                                Text(highlight.detail)
+                                    .font(.subheadline)
+                                    .foregroundStyle(AppTheme.Colors.textSecondary)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityElement(children: .combine)
                         }
                     }
+
+                    Text(ReleaseNotes.currentClosingNote)
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(ReleaseNotes.currentThanks)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
                 }
             }
 

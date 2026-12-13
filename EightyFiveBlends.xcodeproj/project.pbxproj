@@ -7,10 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		44AB00012F00000100A0E851 /* NearbyE85WidgetRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */; };
-		44AB00022F00000100A0E851 /* NearbyE85WidgetRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */; };
-		44AB00042F00000100A0E851 /* CommunityPriceEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00032F00000100A0E851 /* CommunityPriceEligibility.swift */; };
-		44AB00052F00000100A0E851 /* NRELStationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A838532FA1EB1100D200DA /* NRELStationService.swift */; };
+		0EDBA4B3D15DD070C71D485B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CFF8B729DDDAFF2AF4FA7C20 /* Foundation.framework */; };
 		11DBD88766C7B04F7043163A /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = B5D95B9F9BAE30DAB1CCE567 /* GoogleMobileAds */; };
 		1FD94376DFEBAF890E2BB805 /* NearbyE85Widget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2171CB5719C29F9BA46E78 /* NearbyE85Widget.swift */; };
 		2229CF1E35E89CB6F97A3039 /* StationDataValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D581188C76B0EC46CA4B51 /* StationDataValidation.swift */; };
@@ -29,6 +26,10 @@
 		4469CCB02FE13E940069F1D7 /* StationAlertsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4469CCAF2FE13E940069F1D7 /* StationAlertsView.swift */; };
 		44A838522FA1EAAB00D200DA /* StationLocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A838512FA1EAAB00D200DA /* StationLocationManager.swift */; };
 		44A838542FA1EB1100D200DA /* NRELStationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A838532FA1EB1100D200DA /* NRELStationService.swift */; };
+		44AB00012F00000100A0E851 /* NearbyE85WidgetRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */; };
+		44AB00022F00000100A0E851 /* NearbyE85WidgetRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */; };
+		44AB00042F00000100A0E851 /* CommunityPriceEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AB00032F00000100A0E851 /* CommunityPriceEligibility.swift */; };
+		44AB00052F00000100A0E851 /* NRELStationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A838532FA1EB1100D200DA /* NRELStationService.swift */; };
 		44CB8A462FB0592300A1C097 /* CostCalculatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44CB8A452FB0592300A1C097 /* CostCalculatorView.swift */; };
 		44E16B9F304D3BD30032D909 /* NearbyE85MapRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E16B9E304D3BD30032D909 /* NearbyE85MapRegion.swift */; };
 		44E16BA0304D3BD30032D909 /* NearbyE85MapRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E16B9E304D3BD30032D909 /* NearbyE85MapRegion.swift */; };
@@ -73,6 +74,13 @@
 			remoteGlobalIDString = 44A9BC1F2FA0865900A9920E;
 			remoteInfo = EightyFiveBlends;
 		};
+		D5754DC80D4C072E88E03FB5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 44A9BC182FA0865900A9920E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 44A9BC1F2FA0865900A9920E;
+			remoteInfo = EightyFiveBlends;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -90,8 +98,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85WidgetRefresh.swift; sourceTree = "<group>"; };
-		44AB00032F00000100A0E851 /* CommunityPriceEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CommunityPriceEligibility.swift; path = EightyFiveBlends/CommunityPriceEligibility.swift; sourceTree = SOURCE_ROOT; };
 		0E64ADDC97421F09396F9DE4 /* NearbyE85Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NearbyE85Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1183F81018E00451620EF66D /* NearbyE85Widget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = NearbyE85Widget.entitlements; sourceTree = "<group>"; };
 		44309B0A2FE7FDD500304289 /* RouteE85Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteE85Planner.swift; sourceTree = "<group>"; };
@@ -106,6 +112,8 @@
 		44A838512FA1EAAB00D200DA /* StationLocationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationLocationManager.swift; sourceTree = "<group>"; };
 		44A838532FA1EB1100D200DA /* NRELStationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NRELStationService.swift; sourceTree = "<group>"; };
 		44A9BC202FA0865900A9920E /* EightyFiveBlends.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EightyFiveBlends.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85WidgetRefresh.swift; sourceTree = "<group>"; };
+		44AB00032F00000100A0E851 /* CommunityPriceEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CommunityPriceEligibility.swift; path = EightyFiveBlends/CommunityPriceEligibility.swift; sourceTree = SOURCE_ROOT; };
 		44CB8A452FB0592300A1C097 /* CostCalculatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CostCalculatorView.swift; sourceTree = "<group>"; };
 		44E16B9E304D3BD30032D909 /* NearbyE85MapRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85MapRegion.swift; sourceTree = "<group>"; };
 		44E16BA1304D3BDC0032D909 /* NearbyE85MapRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85MapRenderer.swift; sourceTree = "<group>"; };
@@ -118,6 +126,7 @@
 		44F78FA4307F518B0033FCAF /* NearbyE85Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85Diagnostics.swift; sourceTree = "<group>"; };
 		44F78FA7307F58CC0033FCAF /* NearbyE85AreaRelevance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyE85AreaRelevance.swift; sourceTree = "<group>"; };
 		71D581188C76B0EC46CA4B51 /* StationDataValidation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StationDataValidation.swift; path = EightyFiveBlends/StationDataValidation.swift; sourceTree = SOURCE_ROOT; };
+		9031445056A27A6198013C66 /* EightyFiveBlendsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EightyFiveBlendsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B032350D5AF77F9FFE2A10D6 /* NearbyE85Snapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NearbyE85Snapshot.swift; sourceTree = "<group>"; };
 		C0E167F8FC0810A3307810EB /* EightyFiveBlendsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EightyFiveBlendsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC2171CB5719C29F9BA46E78 /* NearbyE85Widget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NearbyE85Widget.swift; sourceTree = "<group>"; };
@@ -137,6 +146,13 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		2E32BE23ABC1861B0366E9D9 /* EightyFiveBlendsUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = EightyFiveBlendsUITests;
+			sourceTree = "<group>";
+		};
 		44A9BC222FA0865900A9920E /* EightyFiveBlends */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -147,6 +163,8 @@
 		};
 		F0014E4080EEA918DFCF64B7 /* EightyFiveBlends.xcodeproj/EightyFiveBlendsTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = EightyFiveBlends.xcodeproj/EightyFiveBlendsTests;
 			sourceTree = "<group>";
 		};
@@ -180,6 +198,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DBD74C6F328C56C60A6F161D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0EDBA4B3D15DD070C71D485B /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -204,6 +230,7 @@
 				5DD999072F02D4F5D107196F /* Frameworks */,
 				559660DE31A80F8F9B5B1746 /* NearbyE85Widget */,
 				F0014E4080EEA918DFCF64B7 /* EightyFiveBlends.xcodeproj/EightyFiveBlendsTests */,
+				2E32BE23ABC1861B0366E9D9 /* EightyFiveBlendsUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -213,6 +240,7 @@
 				44A9BC202FA0865900A9920E /* EightyFiveBlends.app */,
 				0E64ADDC97421F09396F9DE4 /* NearbyE85Widget.appex */,
 				C0E167F8FC0810A3307810EB /* EightyFiveBlendsTests.xctest */,
+				9031445056A27A6198013C66 /* EightyFiveBlendsUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -296,6 +324,27 @@
 			productReference = 44A9BC202FA0865900A9920E /* EightyFiveBlends.app */;
 			productType = "com.apple.product-type.application";
 		};
+		4EF1BC49C87BFF411A351A87 /* EightyFiveBlendsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6FA0A5C3485B757AEE9BFFB9 /* Build configuration list for PBXNativeTarget "EightyFiveBlendsUITests" */;
+			buildPhases = (
+				9F42268FE78BCF7B9B7D4412 /* Sources */,
+				DBD74C6F328C56C60A6F161D /* Frameworks */,
+				40A6B2D624535B9402280DFF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				29AF402A187EDF31EBBFF318 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2E32BE23ABC1861B0366E9D9 /* EightyFiveBlendsUITests */,
+			);
+			name = EightyFiveBlendsUITests;
+			productName = EightyFiveBlendsUITests;
+			productReference = 9031445056A27A6198013C66 /* EightyFiveBlendsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		67F36C62C57649682D794DD7 /* NearbyE85Widget */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 62C0CF5FF9F739CF906F3126 /* Build configuration list for PBXNativeTarget "NearbyE85Widget" */;
@@ -353,6 +402,10 @@
 							};
 						};
 					};
+					4EF1BC49C87BFF411A351A87 = {
+						CreatedOnToolsVersion = 26.4.1;
+						TestTargetID = 44A9BC1F2FA0865900A9920E;
+					};
 					67F36C62C57649682D794DD7 = {
 						SystemCapabilities = {
 							com.apple.ApplicationGroups.iOS = {
@@ -384,11 +437,19 @@
 				44A9BC1F2FA0865900A9920E /* EightyFiveBlends */,
 				67F36C62C57649682D794DD7 /* NearbyE85Widget */,
 				9018448F2365248511A790D0 /* EightyFiveBlendsTests */,
+				4EF1BC49C87BFF411A351A87 /* EightyFiveBlendsUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		40A6B2D624535B9402280DFF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		44A9BC1E2FA0865900A9920E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -501,9 +562,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9F42268FE78BCF7B9B7D4412 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		29AF402A187EDF31EBBFF318 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = EightyFiveBlends;
+			target = 44A9BC1F2FA0865900A9920E /* EightyFiveBlends */;
+			targetProxy = D5754DC80D4C072E88E03FB5 /* PBXContainerItemProxy */;
+		};
 		B172FCF941F35F74F8AAA618 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = EightyFiveBlends;
@@ -519,6 +593,30 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		301948DEFDB5E878B35EE258 /* Internal */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 6G83S7V2SK;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.4.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = EightyFiveBlends;
+			};
+			name = Internal;
+		};
 		37CC3A979D103C1F0AC3DDF6 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -526,7 +624,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = NearbyE85Widget/NearbyE85Widget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 272;
+				CURRENT_PROJECT_VERSION = 297;
 				DEVELOPMENT_TEAM = 6G83S7V2SK;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearbyE85Widget/Info.plist;
@@ -537,7 +635,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.NearbyE85Widget;
@@ -637,7 +735,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios.internal;
 				NEARBY_E85_URL_SCHEME = "e85blends-internal";
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.internal;
@@ -786,7 +884,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EightyFiveBlends/EightyFiveBlends.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 272;
+				CURRENT_PROJECT_VERSION = 297;
 				DEVELOPMENT_TEAM = 6G83S7V2SK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -805,7 +903,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios;
@@ -830,7 +928,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EightyFiveBlends/EightyFiveBlends.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 272;
+				CURRENT_PROJECT_VERSION = 297;
 				DEVELOPMENT_TEAM = 6G83S7V2SK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -849,7 +947,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios;
@@ -868,6 +966,30 @@
 			};
 			name = Release;
 		};
+		465FF9914B7F78418E0F6825 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 6G83S7V2SK;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.4.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = EightyFiveBlends;
+			};
+			name = Debug;
+		};
 		4B9D70C7FED2A22105862075 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -883,7 +1005,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.tests;
@@ -914,7 +1036,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.tests;
@@ -938,7 +1060,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = NearbyE85Widget/NearbyE85Widget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 272;
+				CURRENT_PROJECT_VERSION = 297;
 				DEVELOPMENT_TEAM = 6G83S7V2SK;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearbyE85Widget/Info.plist;
@@ -949,7 +1071,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios;
 				NEARBY_E85_URL_SCHEME = e85blends;
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.NearbyE85Widget;
@@ -978,7 +1100,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios.internal;
 				NEARBY_E85_URL_SCHEME = "e85blends-internal";
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.internal.tests;
@@ -1013,7 +1135,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.4.1;
+				MARKETING_VERSION = 2.4.2;
 				NEARBY_E85_APP_GROUP = group.com.e85blends.app.ios.internal;
 				NEARBY_E85_URL_SCHEME = "e85blends-internal";
 				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.internal.NearbyE85Widget;
@@ -1027,6 +1149,30 @@
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Internal;
+		};
+		B8A82F25B374AF55FD020F7A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 6G83S7V2SK;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.4.2;
+				PRODUCT_BUNDLE_IDENTIFIER = com.e85blends.app.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = EightyFiveBlends;
+			};
+			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
@@ -1057,6 +1203,16 @@
 				37CC3A979D103C1F0AC3DDF6 /* Release */,
 				5D92D81B47949639206E3BB2 /* Debug */,
 				89AA7524B23CF6EB38A96D01 /* Internal */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6FA0A5C3485B757AEE9BFFB9 /* Build configuration list for PBXNativeTarget "EightyFiveBlendsUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B8A82F25B374AF55FD020F7A /* Release */,
+				465FF9914B7F78418E0F6825 /* Debug */,
+				301948DEFDB5E878B35EE258 /* Internal */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
