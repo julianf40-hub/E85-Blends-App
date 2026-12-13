@@ -209,12 +209,7 @@ struct AddEditVehicleView: View {
     private var vehiclePhotoPreview: some View {
         VStack(spacing: 10) {
             if let image = vehiclePreviewImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: 180)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                VehiclePhotoFrame(image: image, cornerRadius: 18)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "car.fill")

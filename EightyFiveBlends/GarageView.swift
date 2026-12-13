@@ -421,12 +421,7 @@ private struct ActiveVehicleCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let photo = vehicle.uiImage {
-                Image(uiImage: photo)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 180)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                VehiclePhotoFrame(image: photo, cornerRadius: 18)
             }
 
             HStack {
