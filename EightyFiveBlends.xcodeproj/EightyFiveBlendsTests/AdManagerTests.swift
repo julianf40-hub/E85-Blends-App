@@ -21,6 +21,7 @@
 //  reasoning. All three inputs must independently allow ads; this file pins that truth table.
 //
 
+import Foundation
 import Testing
 @testable import EightyFiveBlends
 
@@ -73,6 +74,33 @@ struct AdManagerTests {
             isAdsEnabled: false,
             isEntitlementResolutionPending: true,
             consentAllowsAdRequests: false
+        ) == false)
+    }
+
+    @Test("Restricted data processing: sets Google's gad_rdp key to true")
+    func restrictedDataProcessing_setsKeyTrue() {
+        let defaults = UserDefaults(suiteName: "AdManagerTests.rdp.set")!
+        defaults.removePersistentDomain(forName: "AdManagerTests.rdp.set")
+        AdManager.applyRestrictedDataProcessing(to: defaults)
+        #expect(AdManager.restrictedDataProcessingKey == "gad_rdp")
+        #expect(defaults.bool(forKey: "gad_rdp") == true)
+    }
+
+    @Test("Restricted data processing: re-asserts true even if something wrote false")
+    func restrictedDataProcessing_overridesFalse() {
+        let defaults = UserDefaults(suiteName: "AdManagerTests.rdp.override")!
+        defaults.removePersistentDomain(forName: "AdManagerTests.rdp.override")
+        defaults.set(false, forKey: "gad_rdp")
+        AdManager.applyRestrictedDataProcessing(to: defaults)
+        #expect(defaults.bool(forKey: "gad_rdp") == true)
+    }
+
+    @Test("Pro users never request ads regardless of RDP")
+    func proUser_neverRequestsAds() {
+        #expect(AdManager.canRequestAds(
+            isAdsEnabled: false,
+            isEntitlementResolutionPending: false,
+            consentAllowsAdRequests: true
         ) == false)
     }
 }

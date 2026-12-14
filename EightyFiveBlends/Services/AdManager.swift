@@ -203,6 +203,19 @@ final class AdManager {
 
     // MARK: - Configuration
 
+    /// Google's documented iOS switch for restricted data processing (RDP): the Mobile Ads SDK
+    /// reads this `UserDefaults` key when it builds each ad request. 2.4.2 turns it on for EVERY
+    /// request so ads are contextual-only and no interest-based, user-list or demographic
+    /// targeting is used, regardless of the user's UMP choice. See AD-TRACKING-ASSESSMENT.md.
+    nonisolated static let restrictedDataProcessingKey = "gad_rdp"
+
+    /// Idempotent and cheap. Called before UMP runs, before the SDK starts, and again immediately
+    /// before every ad request (NativeAdLoader.loadIfNeeded) so that nothing the UMP SDK or the
+    /// privacy-options form writes to `UserDefaults` can leave RDP off for a request.
+    nonisolated static func applyRestrictedDataProcessing(to defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: restrictedDataProcessingKey)
+    }
+
     /// Idempotent — safe to call once from app startup, and safe to call again (a no-op) if
     /// something ever calls it a second time. Never throws: a missing/misconfigured
     /// GADApplicationIdentifier or a failed adapter is captured into `lastErrorDescription` /
@@ -245,7 +258,10 @@ final class AdManager {
         // header and this file's header for why. This sets consentAllowsAdRequests and clears
         // isInitialConsentResolutionPending regardless of outcome (including a network/UMP
         // failure — see gatherConsent()), so this function never hangs waiting on it.
+        Self.applyRestrictedDataProcessing()
         await gatherConsent()
+        // UMP may have written its own signals; assert RDP again before anything can request ads.
+        Self.applyRestrictedDataProcessing()
 
         guard consentAllowsAdRequests else {
             // Consent isn't known to allow ad requests yet (not yet granted, still required, or
@@ -268,6 +284,7 @@ final class AdManager {
         // request this session. GMA SDK 10.14.0+ (installed: 13.8.0); disabling this removes a
         // cross-app publisher identifier signal from ad requests. See this file's header.
         MobileAds.shared.requestConfiguration.setPublisherFirstPartyIDEnabled(false)
+        Self.applyRestrictedDataProcessing()
 
         // GADApplicationIdentifier is read from Info.plist by the SDK itself at start(); this
         // app doesn't need to read or pass it explicitly (see RevenueCatConfiguration.swift for
