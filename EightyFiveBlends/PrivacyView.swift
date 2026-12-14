@@ -43,7 +43,7 @@ struct PrivacyView: View {
                 )
                 InfoCard(
                     title: "Advertising",
-                    message: "Free-tier screens show native ads served by Google Mobile Ads. 85Blends doesn't add extra tracking to personalize them, and a consent prompt lets you control ad privacy where required by law — see Preferences for privacy options. 85Blends Pro removes ads entirely."
+                    message: "Free-tier screens show native ads served by Google Mobile Ads. 85Blends doesn't add extra tracking to personalize them, and a consent prompt lets you control ad privacy where required by law — see Preferences for privacy options. Pro removes Google ads. The unpaid Featured Partner card remains available to all users."
                 )
                 InfoCard(
                     title: "Community Price Reports",
