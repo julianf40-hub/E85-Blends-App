@@ -3,9 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
-	<false/>
+	<true/>
 	<key>NSPrivacyTrackingDomains</key>
-	<array/>
+	<array>
+		<!-- Google Mobile Ads' ad-serving host, the only domain evidenced as tracking (Apple's own list flagged it,
+		     only after ATT authorization; see 2.4.2 qualification report). api.revenuecat.com is deliberately NOT
+		     listed: RevenueCat declares no tracking and the app sends it no ad/attribution data. -->
+		<string>g.doubleclick.net</string>
+	</array>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<!-- Community Price Reports (Supabase-backed) — the only first-party data 85Blends
