@@ -6,10 +6,16 @@
 	<true/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array>
-		<!-- Google Mobile Ads' ad-serving host, the only domain evidenced as tracking (Apple's own list flagged it,
-		     only after ATT authorization; see 2.4.2 qualification report). api.revenuecat.com is deliberately NOT
-		     listed: RevenueCat declares no tracking and the app sends it no ad/attribution data. -->
+		<!-- Google Mobile Ads ad-serving hosts, each listed explicitly (TN3181: an entry is a top-level domain OR a subdomain;
+		     no parent-domain or wildcard matching is documented). Evidence: Apple's potential-tracking list flagged these hosts
+		     only after ATT authorization on a physical iPhone Duo with Google test ads (Instruments Network, 2026-12-15);
+		     g.doubleclick.net itself was flagged on the simulator. See the 2.4.2 qualification report.
+		     api.revenuecat.com is deliberately NOT listed: RevenueCat declares no tracking and the app sends it no
+		     ad/attribution data. -->
 		<string>g.doubleclick.net</string>
+		<string>pubads.g.doubleclick.net</string>
+		<string>googleads.g.doubleclick.net</string>
+		<string>pagead2.googlesyndication.com</string>
 	</array>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
