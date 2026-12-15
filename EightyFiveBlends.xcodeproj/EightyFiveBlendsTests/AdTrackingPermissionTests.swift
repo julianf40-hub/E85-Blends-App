@@ -64,15 +64,15 @@ struct AdTrackingPermissionTests {
     // MARK: When the prompt may appear
 
     private func allow(
-        free: Bool = true, onboarded: Bool = true, justOnboarded: Bool = false, consentPending: Bool = false,
-        privacyForm: Bool = false, consentAllows: Bool = true, active: Bool = true, quiet: Bool = true,
+        free: Bool = true, onboarded: Bool = true, justOnboarded: Bool = false, consentFlow: Bool = false,
+        privacyForm: Bool = false, active: Bool = true, quiet: Bool = true,
         conflict: Bool = false, paywall: Bool = false, purchase: Bool = false,
         status: TrackingAuthorizationState = .notDetermined, asked: Bool = false
     ) -> Bool {
         AdPrivacyPolicy.shouldRequestTracking(
             isConfirmedFree: free, hasCompletedOnboarding: onboarded, onboardingJustCompletedThisLaunch: justOnboarded,
-            isConsentResolutionPending: consentPending, isPresentingPrivacyOptionsForm: privacyForm,
-            consentAllowsAdRequests: consentAllows, isAppActive: active, isQuietTab: quiet,
+            isConsentFlowActive: consentFlow, isPresentingPrivacyOptionsForm: privacyForm,
+            isAppActive: active, isQuietTab: quiet,
             hasConflictingPresentation: conflict, isPaywallPresented: paywall, isPurchaseActive: purchase,
             status: status, alreadyRequestedThisLaunch: asked
         )
@@ -84,9 +84,8 @@ struct AdTrackingPermissionTests {
         #expect(!allow(free: false))                    // Pro, trial, unknown entitlement
         #expect(!allow(onboarded: false))               // onboarding / safety acknowledgment
         #expect(!allow(justOnboarded: true))            // the launch onboarding completed in
-        #expect(!allow(consentPending: true))           // UMP resolving: no overlapping dialogs
+        #expect(!allow(consentFlow: true))              // UMP / SDK start in flight: no overlapping dialogs
         #expect(!allow(privacyForm: true))              // UMP privacy-options form open
-        #expect(!allow(consentAllows: false))           // UMP does not allow ad requests
         #expect(!allow(active: false))
         #expect(!allow(quiet: false))                   // Calculator / At the Pump / Stations
         #expect(!allow(conflict: true))
@@ -115,5 +114,93 @@ struct AdTrackingPermissionTests {
     func proNeverAdsNeverPrompt() {
         #expect(!AdManager.canRequestAds(isAdsEnabled: false, isEntitlementResolutionPending: false, consentAllowsAdRequests: true))
         #expect(!allow(free: false))
+    }
+
+    // MARK: Conservative placement model (what an existing ad slot renders)
+
+    private func slot(
+        pro: Bool = false, pending: Bool = false, authoritative: Bool = true,
+        att: TrackingAuthorizationState = .authorized, consentUnresolved: Bool = false,
+        consentAllows: Bool = true, ad: GoogleAdLoadState = .loaded
+    ) -> AdPlacementContent {
+        AdPlacementPolicy.content(
+            isPro: pro, isEntitlementResolutionPending: pending, hasAuthoritativeProStatus: authoritative,
+            tracking: att, isConsentUnresolved: consentUnresolved, consentAllowsAdRequests: consentAllows, googleAd: ad
+        )
+    }
+
+    @Test("Free + every ATT state: only authorized can show Google; the rest get the local promo card")
+    func freeEveryATTState() {
+        #expect(slot(att: .authorized) == .googleAd)
+        #expect(slot(att: .denied) == .proPromoCard)
+        #expect(slot(att: .restricted) == .proPromoCard)
+        #expect(slot(att: .notDetermined) == .proPromoCard)   // includes users who never reach Garage/Reminders/More
+    }
+
+    @Test("Pro purchase, restore, active trial: neither Google ad nor promo card, in every ATT state")
+    func proSeesNothing() {
+        for att: TrackingAuthorizationState in [.notDetermined, .restricted, .denied, .authorized] {
+            #expect(slot(pro: true, att: att) == .nothing)
+            #expect(slot(pro: true, att: att, ad: .failed) == .nothing)
+        }
+        // A cached Google ad is hidden the moment entitlement flips to Pro (same inputs, pro: true)
+        #expect(slot(pro: false) == .googleAd)
+        #expect(slot(pro: true) == .nothing)
+    }
+
+    @Test("Unresolved, offline or failed RevenueCat information suppresses ads and promos")
+    func unresolvedEntitlementSuppressesAll() {
+        for att: TrackingAuthorizationState in [.notDetermined, .denied, .authorized] {
+            #expect(slot(pending: true, authoritative: false, att: att) == .nothing)
+            #expect(slot(pending: false, authoritative: false, att: att) == .nothing)   // failed first fetch
+        }
+    }
+
+    @Test("Expired entitlement / subscription lapse becomes confirmed Free and gets the fallback")
+    func lapseBecomesFree() {
+        #expect(slot(pro: false, att: .denied) == .proPromoCard)
+        #expect(slot(pro: false, att: .authorized) == .googleAd)
+    }
+
+    @Test("Authorized: consent unresolved shows nothing; consent not established or UMP opt-out -> promo")
+    func authorizedConsentCases() {
+        #expect(slot(consentUnresolved: true) == .nothing)
+        #expect(slot(consentUnresolved: false, consentAllows: false) == .proPromoCard)
+    }
+
+    @Test("Ad load failure, no fill and in-flight loads")
+    func adLoadStates() {
+        #expect(slot(ad: .failed) == .proPromoCard)      // failure and empty inventory both land here
+        #expect(slot(ad: .notRequested) == .nothing)
+        #expect(slot(ad: .loading) == .nothing)          // no promo flash, so no layout jump
+    }
+
+    @Test("ATT revoked after authorization: a cached or loaded Google ad is replaced by the promo card")
+    func revocationReplacesCachedAd() {
+        #expect(slot(att: .authorized, ad: .loaded) == .googleAd)
+        #expect(slot(att: .denied, ad: .loaded) == .proPromoCard)
+    }
+
+    @Test("Google Mobile Ads / UMP may start only for confirmed Free + ATT authorized")
+    func mayStartGoogleAds() {
+        for att: TrackingAuthorizationState in [.notDetermined, .restricted, .denied] {
+            #expect(!AdPlacementPolicy.mayStartGoogleAds(isConfirmedFree: true, tracking: att))
+        }
+        #expect(AdPlacementPolicy.mayStartGoogleAds(isConfirmedFree: true, tracking: .authorized))
+        #expect(!AdPlacementPolicy.mayStartGoogleAds(isConfirmedFree: false, tracking: .authorized))
+    }
+
+    @Test("Promo card copy is exactly the approved wording and never mentions privacy or tracking")
+    func promoCopy() {
+        #expect(ProPromoCard.headline == "Unlock more with 85Blends Pro")
+        #expect(ProPromoCard.message == "Manage unlimited vehicles, access advanced tools and remove Google ads.")
+        #expect(ProPromoCard.callToAction == "Explore Pro →")
+        let all = (ProPromoCard.headline + ProPromoCard.message + ProPromoCard.callToAction).lowercased()
+        for banned in ["track", "privacy", "consent", "permission"] { #expect(!all.contains(banned)) }
+    }
+
+    @Test("Promo benefits match production entitlements")
+    func promoBenefitsMatchEntitlements() {
+        #expect(SubscriptionManager.freeVehicleLimit == 1)          // "unlimited vehicles" is a real Pro upgrade
     }
 }

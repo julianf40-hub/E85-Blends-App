@@ -178,7 +178,7 @@ final class AdManager {
             isAdsEnabled: isAdsEnabled,
             isEntitlementResolutionPending: SubscriptionManager.shared.isInitialEntitlementResolutionPending,
             consentAllowsAdRequests: consentAllowsAdRequests
-        )
+        ) && TrackingPermissionManager.shared.status == .authorized
     }
 
     /// Pure decision rule behind `canRequestAds` above. Every one of these three checks must
@@ -242,6 +242,11 @@ final class AdManager {
     /// True while the UMP privacy-options form (Preferences) is on screen, so ATT never overlaps it.
     var isPresentingPrivacyOptionsForm = false
 
+    /// True while this launch/session's consent + SDK start sequence (UMP, then Mobile Ads) is in
+    /// flight, so ATT never overlaps UMP UI and a placement shows nothing (not a promo flash)
+    /// while Google readiness is being established right after ATT is authorized.
+    private(set) var isConsentFlowActive = false
+
     /// Free-only gate: waits (bounded) for RevenueCat's first answer, then requires a confirmed
     /// Free result. Pro (including trials), unknown and failed entitlement all return false, in
     /// which case no UMP form, no ATT prompt, no SDK start and no ad request happens this time.
@@ -297,6 +302,20 @@ final class AdManager {
             isInitialConsentResolutionPending = false
             return
         }
+        // 2.4.2 promo branch — conservative model: UMP and the Mobile Ads SDK start ONLY when ATT is
+        // already authorized. Denied / restricted / not yet asked: no Google call of any kind from
+        // this path (RevenueCat is unaffected); the local Pro card is shown instead. After the user
+        // authorizes, TrackingPermissionManager calls this again.
+        guard AdPlacementPolicy.mayStartGoogleAds(
+            isConfirmedFree: true,
+            tracking: TrackingAuthorizationState(ATTrackingManager.trackingAuthorizationStatus)
+        ) else {
+            configurationState = .notConfigured
+            isInitialConsentResolutionPending = false
+            return
+        }
+        isConsentFlowActive = true
+        defer { isConsentFlowActive = false }
 
         // TEMPORARY — see the diagnostics-logger declaration at the top of this file.
         #if !DEBUG

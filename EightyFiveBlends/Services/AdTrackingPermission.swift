@@ -78,9 +78,8 @@ enum AdPrivacyPolicy {
         isConfirmedFree: Bool,
         hasCompletedOnboarding: Bool,
         onboardingJustCompletedThisLaunch: Bool,
-        isConsentResolutionPending: Bool,
+        isConsentFlowActive: Bool,
         isPresentingPrivacyOptionsForm: Bool,
-        consentAllowsAdRequests: Bool,
         isAppActive: Bool,
         isQuietTab: Bool,
         hasConflictingPresentation: Bool,
@@ -91,9 +90,8 @@ enum AdPrivacyPolicy {
     ) -> Bool {
         isConfirmedFree
             && hasCompletedOnboarding && onboardingJustCompletedThisLaunch == false
-            && isConsentResolutionPending == false
+            && isConsentFlowActive == false
             && isPresentingPrivacyOptionsForm == false
-            && consentAllowsAdRequests
             && isAppActive
             && isQuietTab
             && hasConflictingPresentation == false
@@ -147,5 +145,48 @@ final class TrackingPermissionManager {
         refreshStatus()
         // Write the matching gad_rdp value for the next ad request.
         AdManager.applyCurrentDataProcessingPolicy()
+        // Free + authorized: only now may UMP / the Mobile Ads SDK start (no-op otherwise).
+        await AdManager.shared.configureIfNeeded()
+    }
+}
+
+// MARK: - Ad placement decision (2.4.2 conservative model)
+
+enum GoogleAdLoadState: Equatable { case notRequested, loading, loaded, failed }
+
+enum AdPlacementContent: Equatable { case nothing, googleAd, proPromoCard }
+
+enum AdPlacementPolicy {
+    /// Google Mobile Ads / UMP may start ONLY for a confirmed Free user whose ATT status is authorized.
+    static func mayStartGoogleAds(isConfirmedFree: Bool, tracking: TrackingAuthorizationState) -> Bool {
+        isConfirmedFree && tracking == .authorized
+    }
+
+    /// What an existing ad placement renders. Pro (incl. trial) and unresolved/failed entitlement
+    /// render nothing (no Google ad, no promo). Confirmed Free without ATT authorization gets the
+    /// local promo card (no Google call at all). Authorized users get a Google ad only once consent
+    /// is established; if consent is not established or the ad fails / has no fill, the promo card.
+    static func content(
+        isPro: Bool,
+        isEntitlementResolutionPending: Bool,
+        hasAuthoritativeProStatus: Bool,
+        tracking: TrackingAuthorizationState,
+        isConsentUnresolved: Bool,
+        consentAllowsAdRequests: Bool,
+        googleAd: GoogleAdLoadState
+    ) -> AdPlacementContent {
+        guard AdEligibility.isConfirmedFree(
+            isPro: isPro,
+            isEntitlementResolutionPending: isEntitlementResolutionPending,
+            hasAuthoritativeProStatus: hasAuthoritativeProStatus
+        ) else { return .nothing }
+        guard tracking == .authorized else { return .proPromoCard }
+        if isConsentUnresolved { return .nothing }
+        guard consentAllowsAdRequests else { return .proPromoCard }
+        switch googleAd {
+        case .loaded: return .googleAd
+        case .failed: return .proPromoCard
+        case .notRequested, .loading: return .nothing
+        }
     }
 }

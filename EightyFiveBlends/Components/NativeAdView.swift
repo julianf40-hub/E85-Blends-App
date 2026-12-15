@@ -74,20 +74,41 @@ struct NativeAdView: View {
         // needs; behavior otherwise unchanged (idle/loading/failed all still render nothing
         // visible — see this file's header).
         ZStack {
-            if let nativeAd = loader.nativeAd {
-                NativeAdCard(nativeAd: nativeAd)
+            switch content {
+            case .googleAd:
+                if let nativeAd = loader.nativeAd {
+                    NativeAdCard(nativeAd: nativeAd)
+                }
+            case .proPromoCard:
+                ProPromoCard()
+            case .nothing:
+                EmptyView()
             }
         }
-        .task {
-            // Centralized ad-readiness gate — see this file's header and AdManager.canRequestAds.
-            // Covers Pro status, entitlement-resolution-pending, and UMP consent in one read; a
-            // skipped load here always renders EmptyView() (see this file's header), so this
-            // fully closes the ad-readiness race for this placement without either call site
-            // needing its own pending/consent check.
+        .task(id: AdManager.shared.canRequestAds) {
+            // Centralized ad-readiness gate — AdManager.canRequestAds now also requires confirmed
+            // Free, resolved entitlement, UMP consent AND ATT authorized. A skipped load renders
+            // the local promo card or nothing per AdPlacementPolicy; no Google request is made.
             guard AdManager.shared.canRequestAds else { return }
 
             loader.loadIfNeeded()
         }
+    }
+
+    /// 2.4.2 conservative decision model — see AdPlacementPolicy. Read inside body so it
+    /// re-renders when entitlement, ATT status, consent or the load state changes (also hides a
+    /// cached Google ad the moment Pro is bought, ATT is revoked or consent is lost).
+    private var content: AdPlacementContent {
+        let subscription = SubscriptionManager.shared
+        return AdPlacementPolicy.content(
+            isPro: subscription.isProUser,
+            isEntitlementResolutionPending: subscription.isInitialEntitlementResolutionPending,
+            hasAuthoritativeProStatus: subscription.hasAuthoritativeProStatus,
+            tracking: TrackingPermissionManager.shared.status,
+            isConsentUnresolved: AdManager.shared.isInitialConsentResolutionPending || AdManager.shared.isConsentFlowActive,
+            consentAllowsAdRequests: AdManager.shared.consentAllowsAdRequests,
+            googleAd: loader.googleAdLoadState
+        )
     }
 }
 
@@ -103,6 +124,17 @@ final class NativeAdLoader: NSObject {
 
     private enum LoadState: Equatable { case idle, loading, loaded, failed }
     private var state: LoadState = .idle
+    /// Observable view of the private load state for AdPlacementPolicy (computed from the tracked
+    /// `state`, so SwiftUI re-renders when it changes).
+    var googleAdLoadState: GoogleAdLoadState { Self.mapped(state) }
+    private static func mapped(_ state: LoadState) -> GoogleAdLoadState {
+        switch state {
+        case .idle: return .notRequested
+        case .loading: return .loading
+        case .loaded: return .loaded
+        case .failed: return .failed
+        }
+    }
     private let adUnitID: String
     private var adLoader: AdLoader?
 
