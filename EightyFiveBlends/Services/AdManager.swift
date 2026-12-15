@@ -72,6 +72,7 @@ import Observation
 import GoogleMobileAds
 import UserMessagingPlatform
 import UIKit
+import AppTrackingTransparency
 import os
 
 // TEMPORARY — production/TestFlight diagnostics for the "native ads not appearing"
@@ -216,6 +217,47 @@ final class AdManager {
         defaults.set(true, forKey: restrictedDataProcessingKey)
     }
 
+    /// 2.4.2 ATT branch: writes `gad_rdp` from `AdPrivacyPolicy` — ON unless ATT is authorized AND
+    /// no US state privacy signal is recorded on the device. Denied, restricted and notDetermined
+    /// always leave it ON. `applyRestrictedDataProcessing` above (always ON) stays as the strict
+    /// fallback used before the ATT state is known.
+    nonisolated static func applyDataProcessingPolicy(
+        tracking: TrackingAuthorizationState,
+        to defaults: UserDefaults = .standard
+    ) {
+        defaults.set(
+            AdPrivacyPolicy.shouldRestrictDataProcessing(
+                tracking: tracking,
+                hasRecordedUSPrivacySignal: AdPrivacyPolicy.hasRecordedUSPrivacySignal(defaults: defaults)
+            ),
+            forKey: restrictedDataProcessingKey
+        )
+    }
+
+    /// Reads the live ATT status and applies the policy. Called before every ad request.
+    nonisolated static func applyCurrentDataProcessingPolicy() {
+        applyDataProcessingPolicy(tracking: TrackingAuthorizationState(ATTrackingManager.trackingAuthorizationStatus))
+    }
+
+    /// True while the UMP privacy-options form (Preferences) is on screen, so ATT never overlaps it.
+    var isPresentingPrivacyOptionsForm = false
+
+    /// Free-only gate: waits (bounded) for RevenueCat's first answer, then requires a confirmed
+    /// Free result. Pro (including trials), unknown and failed entitlement all return false, in
+    /// which case no UMP form, no ATT prompt, no SDK start and no ad request happens this time.
+    private func waitForConfirmedFreeEntitlement() async -> Bool {
+        var waited = 0
+        while SubscriptionManager.shared.isInitialEntitlementResolutionPending, waited < 80 {
+            try? await Task.sleep(nanoseconds: 250_000_000)   // up to ~20 s
+            waited += 1
+        }
+        return AdEligibility.isConfirmedFree(
+            isPro: SubscriptionManager.shared.isProUser,
+            isEntitlementResolutionPending: SubscriptionManager.shared.isInitialEntitlementResolutionPending,
+            hasAuthoritativeProStatus: SubscriptionManager.shared.hasAuthoritativeProStatus
+        )
+    }
+
     /// Idempotent — safe to call once from app startup, and safe to call again (a no-op) if
     /// something ever calls it a second time. Never throws: a missing/misconfigured
     /// GADApplicationIdentifier or a failed adapter is captured into `lastErrorDescription` /
@@ -246,6 +288,16 @@ final class AdManager {
         }
         configurationState = .configuring
 
+        // 2.4.2 ATT branch — Free-only: resolve RevenueCat FIRST. Pro (incl. trial), unknown or
+        // failed entitlement: no UMP form, no ATT, no SDK start, no ad request. State returns to
+        // .notConfigured so a later foreground (entitlement refreshed / Pro lapsed) can retry,
+        // and the consent-pending flag is cleared so nothing else (What's New) waits on ads.
+        guard await waitForConfirmedFreeEntitlement() else {
+            configurationState = .notConfigured
+            isInitialConsentResolutionPending = false
+            return
+        }
+
         // TEMPORARY — see the diagnostics-logger declaration at the top of this file.
         #if !DEBUG
         admobDiagnosticsLogger.log("""
@@ -258,10 +310,10 @@ final class AdManager {
         // header and this file's header for why. This sets consentAllowsAdRequests and clears
         // isInitialConsentResolutionPending regardless of outcome (including a network/UMP
         // failure — see gatherConsent()), so this function never hangs waiting on it.
-        Self.applyRestrictedDataProcessing()
+        Self.applyRestrictedDataProcessing()   // strict until the ATT state and US signals are read
         await gatherConsent()
-        // UMP may have written its own signals; assert RDP again before anything can request ads.
-        Self.applyRestrictedDataProcessing()
+        // UMP may have written its own signals; re-apply the policy before anything can request ads.
+        Self.applyCurrentDataProcessingPolicy()
 
         guard consentAllowsAdRequests else {
             // Consent isn't known to allow ad requests yet (not yet granted, still required, or
@@ -284,7 +336,7 @@ final class AdManager {
         // request this session. GMA SDK 10.14.0+ (installed: 13.8.0); disabling this removes a
         // cross-app publisher identifier signal from ad requests. See this file's header.
         MobileAds.shared.requestConfiguration.setPublisherFirstPartyIDEnabled(false)
-        Self.applyRestrictedDataProcessing()
+        Self.applyCurrentDataProcessingPolicy()
 
         // GADApplicationIdentifier is read from Info.plist by the SDK itself at start(); this
         // app doesn't need to read or pass it explicitly (see RevenueCatConfiguration.swift for

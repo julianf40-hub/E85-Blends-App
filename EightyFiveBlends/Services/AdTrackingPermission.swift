@@ -1,0 +1,151 @@
+//
+//  AdTrackingPermission.swift
+//  EightyFiveBlends
+//
+//  85Blends 2.4.2 (branch feature/2.4.2-ios-att — LOCAL, not released): App Tracking Transparency
+//  for Free users' Google advertising.
+//
+//  RULES THIS FILE ENCODES (all pure, unit-tested without any SDK):
+//  - Only a CONFIRMED Free user is ever asked: entitlement resolved, not Pro (a trial is Pro),
+//    and at least one authoritative RevenueCat answer received. A failed/unknown entitlement is
+//    never treated as Free.
+//  - Never during onboarding (or the launch onboarding completed in), the safety acknowledgment
+//    (part of onboarding), active calculations / At the Pump (Calculator tab), the Stations tab
+//    (community price reporting lives there), a paywall, a purchase, or while UMP consent UI is
+//    resolving or the privacy-options form is on screen.
+//  - The system prompt shows at most once per install after a decision; we additionally never
+//    re-ask within a launch and never gate any feature or offer any incentive for the answer.
+//  - Authorization NEVER by itself lifts restricted data processing: it is lifted only when
+//    ATT is authorized AND no US state privacy signal has been recorded on the device.
+//
+//  Nothing here talks to Google. AdManager reads the policy and writes `gad_rdp` accordingly.
+//
+
+import Foundation
+import AppTrackingTransparency
+
+/// Plain-value mirror of `ATTrackingManager.AuthorizationStatus` so the policy is testable.
+enum TrackingAuthorizationState: Equatable, Sendable {
+    case notDetermined, restricted, denied, authorized
+
+    init(_ status: ATTrackingManager.AuthorizationStatus) {
+        switch status {
+        case .authorized: self = .authorized
+        case .denied: self = .denied
+        case .restricted: self = .restricted
+        case .notDetermined: self = .notDetermined
+        @unknown default: self = .denied   // unknown future state: never assume permission
+        }
+    }
+}
+
+enum AdEligibility {
+    /// "Confirmed Free": RevenueCat has answered, the answer is not Pro (including trials), and
+    /// that answer came from a real CustomerInfo result rather than a failed first fetch.
+    static func isConfirmedFree(
+        isPro: Bool,
+        isEntitlementResolutionPending: Bool,
+        hasAuthoritativeProStatus: Bool
+    ) -> Bool {
+        isEntitlementResolutionPending == false && hasAuthoritativeProStatus && isPro == false
+    }
+}
+
+enum AdPrivacyPolicy {
+    /// UserDefaults keys the UMP SDK writes for US state privacy signals (GPP / US Privacy).
+    nonisolated static let usPrivacySignalKeys = ["IABGPP_HDR_GppString", "IABUSPrivacy_String"]
+
+    /// True when the device has ANY recorded US state privacy signal. Deliberately conservative:
+    /// it does not parse the string, so any recorded signal keeps the restriction on.
+    nonisolated static func hasRecordedUSPrivacySignal(defaults: UserDefaults = .standard) -> Bool {
+        usPrivacySignalKeys.contains { key in
+            guard let value = defaults.string(forKey: key) else { return false }
+            return value.isEmpty == false
+        }
+    }
+
+    /// Restricted data processing is ON unless ATT is authorized AND no US state privacy signal
+    /// is recorded. Denied, restricted and notDetermined all keep it ON.
+    nonisolated static func shouldRestrictDataProcessing(
+        tracking: TrackingAuthorizationState,
+        hasRecordedUSPrivacySignal: Bool
+    ) -> Bool {
+        (tracking == .authorized && hasRecordedUSPrivacySignal == false) == false
+    }
+
+    /// Whether the ATT system prompt may be presented right now. Every input must allow it.
+    static func shouldRequestTracking(
+        isConfirmedFree: Bool,
+        hasCompletedOnboarding: Bool,
+        onboardingJustCompletedThisLaunch: Bool,
+        isConsentResolutionPending: Bool,
+        isPresentingPrivacyOptionsForm: Bool,
+        consentAllowsAdRequests: Bool,
+        isAppActive: Bool,
+        isQuietTab: Bool,
+        hasConflictingPresentation: Bool,
+        isPaywallPresented: Bool,
+        isPurchaseActive: Bool,
+        status: TrackingAuthorizationState,
+        alreadyRequestedThisLaunch: Bool
+    ) -> Bool {
+        isConfirmedFree
+            && hasCompletedOnboarding && onboardingJustCompletedThisLaunch == false
+            && isConsentResolutionPending == false
+            && isPresentingPrivacyOptionsForm == false
+            && consentAllowsAdRequests
+            && isAppActive
+            && isQuietTab
+            && hasConflictingPresentation == false
+            && isPaywallPresented == false
+            && isPurchaseActive == false
+            && status == .notDetermined
+            && alreadyRequestedThisLaunch == false
+    }
+
+    /// Tabs where an ATT prompt can't interrupt a fueling or reporting task. Calculator (which
+    /// hosts the calculation and At the Pump) and Stations (community price reporting) are out.
+    static func isQuietTab(_ tab: ContentView.Tab) -> Bool {
+        switch tab {
+        case .garage, .reminders, .more: return true
+        case .calculator, .stations: return false
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class TrackingPermissionManager {
+    static let shared = TrackingPermissionManager()
+
+    private(set) var status: TrackingAuthorizationState = .init(ATTrackingManager.trackingAuthorizationStatus)
+    private(set) var isRequestInFlight = false
+    private var requestedThisLaunch = false
+
+    var alreadyRequestedThisLaunch: Bool { requestedThisLaunch || isRequestInFlight }
+
+    private init() {}
+
+    /// Re-reads the live system status (covers a change made in iOS Settings while backgrounded).
+    /// Returns true if it changed.
+    @discardableResult
+    func refreshStatus() -> Bool {
+        let live = TrackingAuthorizationState(ATTrackingManager.trackingAuthorizationStatus)
+        guard live != status else { return false }
+        status = live
+        return true
+    }
+
+    /// Presents the system prompt. Callers must have already passed
+    /// `AdPrivacyPolicy.shouldRequestTracking`. Never throws; never blocks any feature.
+    func requestAuthorization() async {
+        guard isRequestInFlight == false, requestedThisLaunch == false else { return }
+        isRequestInFlight = true
+        requestedThisLaunch = true
+        _ = await ATTrackingManager.requestTrackingAuthorization()
+        isRequestInFlight = false
+        refreshStatus()
+        // Write the matching gad_rdp value for the next ad request.
+        AdManager.applyCurrentDataProcessingPolicy()
+    }
+}

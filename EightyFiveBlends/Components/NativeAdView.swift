@@ -131,7 +131,7 @@ final class NativeAdLoader: NSObject {
         adLoader = loader
         // 2.4.2: restricted data processing on every request (re-asserted per request so UMP or
         // the privacy-options form can never leave it off). See AdManager.applyRestrictedDataProcessing.
-        AdManager.applyRestrictedDataProcessing()
+        AdManager.applyCurrentDataProcessingPolicy()
         loader.load(Request())
     }
 }

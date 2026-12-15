@@ -287,6 +287,8 @@ struct PreferencesView: View {
             return
         }
         Task {
+            AdManager.shared.isPresentingPrivacyOptionsForm = true
+            defer { AdManager.shared.isPresentingPrivacyOptionsForm = false }
             do {
                 try await ConsentForm.presentPrivacyOptionsForm(from: viewController)
             } catch {

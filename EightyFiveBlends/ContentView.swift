@@ -225,6 +225,7 @@ struct ContentView: View {
                 .onChange(of: AdManager.shared.isInitialConsentResolutionPending) { _, _ in
                     if pendingWidgetURL != nil { openPendingWidgetLink() }
                     else { attemptWhatsNewPresentation() }
+                    attemptTrackingPermissionIfNeeded()
                 }
                 // 85Blends 2.4.0 review-request system — the "next calm foreground moment"
                 // this feature waits for. A successful Directions launch typically backgrounds
@@ -243,11 +244,21 @@ struct ContentView: View {
                 // suppressed. Price information is time-sensitive; the review request can wait.
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
+                        // 2.4.2 ATT branch — pick up an ATT change made in iOS Settings, then (only if no
+                        // price prompt took this activation) offer the one-time ATT prompt at a calm
+                        // moment; the review request is skipped for an activation that showed ATT.
+                        if TrackingPermissionManager.shared.refreshStatus() {
+                            AdManager.applyCurrentDataProcessingPolicy()
+                        }
+                        Task { await AdManager.shared.configureIfNeeded() }   // no-op unless Free became eligible
                         if attemptPendingPriceContributionPromptIfNeeded() == false {
-                            attemptAutomaticReviewRequestIfNeeded()
+                            if attemptTrackingPermissionIfNeeded() == false {
+                                attemptAutomaticReviewRequestIfNeeded()
+                            }
                         }
                     }
                 }
+                .onChange(of: selectedTab) { _, _ in attemptTrackingPermissionIfNeeded() }
                 .safeAreaInset(edge: .bottom) {
                     if let activePriceContribution {
                         PendingPriceContributionBannerView(
@@ -403,6 +414,43 @@ struct ContentView: View {
         )
     }
 
+    /// 2.4.2 ATT branch — decides (via the pure `AdPrivacyPolicy.shouldRequestTracking`) whether this
+    /// is a calm moment for the one-time App Tracking Transparency prompt, and if so presents it.
+    /// Returns true when a prompt was started. Never runs for Pro/unknown entitlement, during
+    /// onboarding or in the launch it completed, on the Calculator (At the Pump) or Stations
+    /// (price reporting) tabs, over any other presentation, or while UMP UI is resolving.
+    @discardableResult
+    private func attemptTrackingPermissionIfNeeded() -> Bool {
+        let manager = SubscriptionManager.shared
+        let hasConflictingPresentation = ReviewRequestConflictingPresentation.isPresent(
+            isShowingWhatsNew: isShowingWhatsNew,
+            hasWidgetStation: widgetStation != nil,
+            hasPendingWidgetURL: pendingWidgetURL != nil,
+            hasActivePriceContribution: activePriceContribution != nil
+        ) || isShowingWidgetProPaywall
+        guard AdPrivacyPolicy.shouldRequestTracking(
+            isConfirmedFree: AdEligibility.isConfirmedFree(
+                isPro: manager.isProUser,
+                isEntitlementResolutionPending: manager.isInitialEntitlementResolutionPending,
+                hasAuthoritativeProStatus: manager.hasAuthoritativeProStatus
+            ),
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            onboardingJustCompletedThisLaunch: onboardingJustCompletedThisLaunch,
+            isConsentResolutionPending: AdManager.shared.isInitialConsentResolutionPending,
+            isPresentingPrivacyOptionsForm: AdManager.shared.isPresentingPrivacyOptionsForm,
+            consentAllowsAdRequests: AdManager.shared.consentAllowsAdRequests,
+            isAppActive: scenePhase == .active,
+            isQuietTab: AdPrivacyPolicy.isQuietTab(selectedTab),
+            hasConflictingPresentation: hasConflictingPresentation,
+            isPaywallPresented: manager.isPaywallPresented,
+            isPurchaseActive: manager.purchaseState != .idle,
+            status: TrackingPermissionManager.shared.status,
+            alreadyRequestedThisLaunch: TrackingPermissionManager.shared.alreadyRequestedThisLaunch
+        ) else { return false }
+        Task { await TrackingPermissionManager.shared.requestAuthorization() }
+        return true
+    }
+
     /// 85Blends 2.4.0 App Store review-request system. Called only on a return to `.active`
     /// (never synchronously from a Directions tap or any other user action) — see this method's
     /// call site above. Building `hasConflictingPresentation` from What's New, the widget detail
@@ -423,7 +471,8 @@ struct ContentView: View {
         )
         let isSafeToPresent = ReviewRequestEligibility.isSafeToPresent(
             hasCompletedOnboarding: hasCompletedOnboarding,
-            isConsentResolutionPending: AdManager.shared.isInitialConsentResolutionPending,
+            isConsentResolutionPending: AdManager.shared.isInitialConsentResolutionPending
+                || TrackingPermissionManager.shared.isRequestInFlight,
             hasConflictingPresentation: hasConflictingPresentation,
             isPaywallPresented: SubscriptionManager.shared.isPaywallPresented,
             isPurchaseActive: SubscriptionManager.shared.purchaseState != .idle,

@@ -11,6 +11,8 @@
         <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).nearby</string>
         <key>CFBundleURLSchemes</key><array><string>$(NEARBY_E85_URL_SCHEME)</string></array>
     </dict></array>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>85Blends shows ads in the free version. If you allow tracking, those ads may use your activity in other apps and websites. 85Blends works the same either way.</string>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-2011940670640942~8655578112</string>
 	<key>LSApplicationQueriesSchemes</key>
