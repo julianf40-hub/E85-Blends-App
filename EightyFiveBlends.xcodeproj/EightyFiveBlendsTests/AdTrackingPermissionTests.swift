@@ -228,4 +228,13 @@ struct AdTrackingPermissionTests {
         #expect(ratio(yellow, oledCard) >= 4.5)
         #expect(ratio(yellow, white) < 4.5)        // documents why light mode needed a different gold
     }
+    @Test("View Pro banner text meets 4.5:1 on its own 8% yellow tint in light mode (normal + Increased Contrast)")
+    func viewProBannerContrast() {
+        // Banner background is stationYellow at 8% over the (white) light page.
+        let y = (r: 0.98, g: 0.78, b: 0.20)
+        let tint = (r: 0.92 + 0.08 * y.r, g: 0.92 + 0.08 * y.g, b: 0.92 + 0.08 * y.b)
+        #expect(ratio(ProPromoCard.lightAccentRGB, tint) >= 4.5)
+        #expect(ratio(ProPromoCard.lightAccentIncreasedContrastRGB, tint) >= 4.5)
+        #expect(ratio(y, tint) < 4.5)   // the old colour failed
+    }
 }
