@@ -64,6 +64,33 @@ enum AdPrivacyPolicy {
         }
     }
 
+    /// OPTION A (2.4.2 conservative business decision, NOT a claim that the user opted out): true when
+    /// the device records a privacy-framework signal that APPLIES to this user, so the local Pro card
+    /// is shown instead of a Google ad. Reads only the standard IAB storage keys the UMP SDK writes;
+    /// nothing is decoded. A GPP string alone does not trigger this — UMP writes a default header
+    /// string with `IABGPP_GppSID = -1` ("no section applies") for ordinary users; only a positive
+    /// applicable-section ID (US state or other regulated section), a legacy US-privacy string other
+    /// than "1---", or `IABTCF_gdprApplies = 1` (outside our US scope) counts. An unreadable section
+    /// value is treated as uncertain (disqualifying), never as approval.
+    nonisolated static func hasApplicablePrivacySignal(defaults: UserDefaults = .standard) -> Bool {
+        if let sid = defaults.object(forKey: "IABGPP_GppSID") {
+            let text = "\(sid)".trimmingCharacters(in: .whitespaces)
+            let tokens = text.split(whereSeparator: { $0 == "," || $0 == "_" || $0 == " " })
+            for token in tokens {
+                guard let id = Int(token) else { return true }
+                if id > 0 { return true }
+            }
+        }
+        if let legacy = defaults.string(forKey: "IABUSPrivacy_String"),
+           legacy.isEmpty == false, legacy != "1---" {
+            return true
+        }
+        if let gdpr = defaults.object(forKey: "IABTCF_gdprApplies"), "\(gdpr)" == "1" {
+            return true
+        }
+        return false
+    }
+
     /// Restricted data processing is ON unless ATT is authorized AND no US state privacy signal
     /// is recorded. Denied, restricted and notDetermined all keep it ON.
     nonisolated static func shouldRestrictDataProcessing(
@@ -143,6 +170,7 @@ final class TrackingPermissionManager {
         _ = await ATTrackingManager.requestTrackingAuthorization()
         isRequestInFlight = false
         refreshStatus()
+        AdManager.shared.refreshConsentEligibility()
         // Write the matching gad_rdp value for the next ad request.
         AdManager.applyCurrentDataProcessingPolicy()
         // Free + authorized: only now may UMP / the Mobile Ads SDK start (no-op otherwise).

@@ -250,6 +250,7 @@ struct ContentView: View {
                         if TrackingPermissionManager.shared.refreshStatus() {
                             AdManager.applyCurrentDataProcessingPolicy()
                         }
+                        AdManager.shared.refreshConsentEligibility()   // Option A: pick up consent/signal changes
                         Task { await AdManager.shared.configureIfNeeded() }   // no-op unless Free became eligible
                         if attemptPendingPriceContributionPromptIfNeeded() == false {
                             if attemptTrackingPermissionIfNeeded() == false {

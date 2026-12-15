@@ -89,7 +89,12 @@ struct NativeAdView: View {
             // Centralized ad-readiness gate — AdManager.canRequestAds now also requires confirmed
             // Free, resolved entitlement, UMP consent AND ATT authorized. A skipped load renders
             // the local promo card or nothing per AdPlacementPolicy; no Google request is made.
-            guard AdManager.shared.canRequestAds else { return }
+            guard AdManager.shared.canRequestAds else {
+                // Ineligible (consent withdrawn, privacy signal, ATT revoked, Pro): drop any loaded
+                // ad and invalidate in-flight requests so a late callback cannot restore it.
+                loader.reset()
+                return
+            }
 
             loader.loadIfNeeded()
         }
@@ -137,6 +142,18 @@ final class NativeAdLoader: NSObject {
     }
     private let adUnitID: String
     private var adLoader: AdLoader?
+    /// Incremented by `reset()`; callbacks from an earlier generation are ignored.
+    private var generation = 0
+    private var pendingGeneration = 0
+
+    /// Discards the loaded ad and invalidates any in-flight request (idempotent).
+    func reset() {
+        guard state != .idle || nativeAd != nil else { return }
+        generation += 1
+        adLoader = nil
+        nativeAd = nil
+        state = .idle
+    }
 
     init(adUnitID: String) {
         self.adUnitID = adUnitID
@@ -161,6 +178,7 @@ final class NativeAdLoader: NSObject {
         )
         loader.delegate = self
         adLoader = loader
+        pendingGeneration = generation
         // 2.4.2: restricted data processing on every request (re-asserted per request so UMP or
         // the privacy-options form can never leave it off). See AdManager.applyRestrictedDataProcessing.
         AdManager.applyCurrentDataProcessingPolicy()
@@ -172,6 +190,8 @@ extension NativeAdLoader: NativeAdLoaderDelegate {
     nonisolated func adLoader(_ adLoader: AdLoader, didReceive nativeAd: NativeAd) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Late callback after a reset, or while ineligible: discard, never display.
+            guard self.pendingGeneration == self.generation, AdManager.shared.canRequestAds else { return }
             self.nativeAd = nativeAd
             self.state = .loaded
         }
@@ -184,6 +204,7 @@ extension NativeAdLoader: NativeAdLoaderDelegate {
     nonisolated func adLoader(_ adLoader: AdLoader, didFailToReceiveAdWithError error: Error) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            guard self.pendingGeneration == self.generation else { return }
             self.state = .failed
         }
     }

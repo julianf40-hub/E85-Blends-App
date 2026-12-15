@@ -291,6 +291,7 @@ struct PreferencesView: View {
             defer { AdManager.shared.isPresentingPrivacyOptionsForm = false }
             do {
                 try await ConsentForm.presentPrivacyOptionsForm(from: viewController)
+                AdManager.shared.refreshConsentEligibility()
             } catch {
                 privacyOptionsErrorMessage = "Couldn't open privacy options: \(error.localizedDescription)"
             }

@@ -155,6 +155,31 @@ final class AdManager {
     /// before any request has been made this session.
     private(set) var consentAllowsAdRequests = false
 
+    /// Option A: true while an applicable privacy-framework signal is recorded (see
+    /// `AdPrivacyPolicy.hasApplicablePrivacySignal`). Observable so placements re-render at once.
+    private(set) var hasDisqualifyingPrivacySignal = false
+
+    /// Pure combination rule: Google's `canRequestAds` AND no disqualifying signal.
+    nonisolated static func consentPermitsAds(umpCanRequestAds: Bool, hasDisqualifyingSignal: Bool) -> Bool {
+        umpCanRequestAds && hasDisqualifyingSignal == false
+    }
+
+    private func applyConsentSnapshot() {
+        hasDisqualifyingPrivacySignal = AdPrivacyPolicy.hasApplicablePrivacySignal()
+        consentAllowsAdRequests = Self.consentPermitsAds(
+            umpCanRequestAds: ConsentInformation.shared.canRequestAds,
+            hasDisqualifyingSignal: hasDisqualifyingPrivacySignal
+        )
+    }
+
+    /// Re-reads eligibility from the live SDK state and the stored privacy signals. Called when the
+    /// privacy-options form closes, on foreground, after an ATT answer and after a consent refresh.
+    /// No-op until this session's first consent attempt has finished (never overrides "unresolved").
+    func refreshConsentEligibility() {
+        guard isInitialConsentResolutionPending == false else { return }
+        applyConsentSnapshot()
+    }
+
     /// Whether Preferences/About should show a "Privacy Options" entry point. Read live from
     /// `ConsentInformation.shared` rather than cached — unlike `consentAllowsAdRequests`, this
     /// only gates a Settings row's visibility, never an ad-loading decision, so there's no
@@ -441,8 +466,21 @@ final class AdManager {
         // users, in Release, always resolve geography from their actual location/IP, never a
         // hardcoded value.
         #if DEBUG || INTERNAL_BUILD
+        // Internal/Debug-only UMP geography testing (never compiled into Release). Launch arguments:
+        //   -debug.consent.geography eea | regulatedUS | other | device   (default: eea, as before)
+        //   -debug.consent.testDeviceID <hashed id>   (required on a physical device for the override to apply)
+        //   -debug.consent.reset YES                  (clears stored UMP state before the request)
         let debugSettings = DebugSettings()
-        debugSettings.geography = .EEA
+        switch UserDefaults.standard.string(forKey: "debug.consent.geography") ?? "eea" {
+        case "regulatedUS": debugSettings.geography = .regulatedUSState
+        case "other": debugSettings.geography = .other
+        case "device": debugSettings.geography = .disabled
+        default: debugSettings.geography = .EEA
+        }
+        if let id = UserDefaults.standard.string(forKey: "debug.consent.testDeviceID"), id.isEmpty == false {
+            debugSettings.testDeviceIdentifiers = [id]
+        }
+        if UserDefaults.standard.bool(forKey: "debug.consent.reset") { ConsentInformation.shared.reset() }
         parameters.debugSettings = debugSettings
         #endif
 
@@ -460,7 +498,7 @@ final class AdManager {
                 """)
             #endif
             lastErrorDescription = "UMP consent request failed: \(requestError.localizedDescription)"
-            consentAllowsAdRequests = ConsentInformation.shared.canRequestAds
+            applyConsentSnapshot()
             return
         }
 
@@ -483,7 +521,7 @@ final class AdManager {
             #endif
         }
 
-        consentAllowsAdRequests = ConsentInformation.shared.canRequestAds
+        applyConsentSnapshot()
     }
 
     /// The topmost presented view controller in the key window's scene, used only to present the
