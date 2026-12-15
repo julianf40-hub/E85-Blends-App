@@ -203,4 +203,29 @@ struct AdTrackingPermissionTests {
     func promoBenefitsMatchEntitlements() {
         #expect(SubscriptionManager.freeVehicleLimit == 1)          // "unlimited vehicles" is a real Pro upgrade
     }
+
+    // MARK: Promo card CTA contrast (WCAG 2.x)
+
+    private func luminance(_ c: (r: Double, g: Double, b: Double)) -> Double {
+        func f(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+    }
+    private func ratio(_ a: (r: Double, g: Double, b: Double), _ b: (r: Double, g: Double, b: Double)) -> Double {
+        let (hi, lo) = (max(luminance(a), luminance(b)), min(luminance(a), luminance(b)))
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    @Test("CTA text meets 4.5:1 in light (normal + Increased Contrast), dark and OLED")
+    func ctaContrast() {
+        let white = (r: 1.0, g: 1.0, b: 1.0)
+        let darkCard = (r: 0.11, g: 0.11, b: 0.115)
+        let oledCard = (r: 0.015, g: 0.015, b: 0.018)
+        let yellow = (r: 0.98, g: 0.78, b: 0.20)   // AppTheme.Colors.stationYellow (unchanged, used in dark)
+        #expect(ratio(ProPromoCard.lightAccentRGB, white) >= 4.5)
+        #expect(ratio(ProPromoCard.lightAccentIncreasedContrastRGB, white) >= 4.5)
+        #expect(ratio(ProPromoCard.lightAccentIncreasedContrastRGB, white) > ratio(ProPromoCard.lightAccentRGB, white))
+        #expect(ratio(yellow, darkCard) >= 4.5)
+        #expect(ratio(yellow, oledCard) >= 4.5)
+        #expect(ratio(yellow, white) < 4.5)        // documents why light mode needed a different gold
+    }
 }

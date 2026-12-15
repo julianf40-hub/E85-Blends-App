@@ -10,7 +10,8 @@
 //
 //  Every benefit named here is verified against the production entitlements in
 //  SubscriptionManager: unlimited vehicles (canAccessUnlimitedVehicles; Free is limited to
-//  `freeVehicleLimit`), advanced tools (Trip Planner, Advanced Analytics, Station Alerts), and the
+//  `freeVehicleLimit`), advanced tools (Trip Planner, Advanced Analytics, Nearby E85 widget — the same items the Pro paywall lists;
+//  Station Price Alerts is a paused placeholder and is deliberately NOT advertised), and the
 //  removal of Google ads (AdManager.isAdsEnabled == !isProUser). The unpaid Featured Partner card is
 //  NOT removed by Pro, which is why the copy says "Google ads".
 //
@@ -23,6 +24,21 @@ struct ProPromoCard: View {
     static let callToAction = "Explore Pro →"
 
     @State private var isShowingUpgrade = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// Accessible gold for this card only (no global theme change). Dark surfaces keep the existing
+    /// bright stationYellow (10.8:1 on the dark card, 13:1 on OLED). On the white light-mode card the
+    /// existing yellow is only 1.58:1, so light mode uses a dark amber: 4.94:1 normally and 6.28:1
+    /// with Increased Contrast.
+    static let lightAccentRGB: (r: Double, g: Double, b: Double) = (0.60, 0.40, 0.0)
+    static let lightAccentIncreasedContrastRGB: (r: Double, g: Double, b: Double) = (0.52, 0.34, 0.0)
+
+    private var accent: Color {
+        guard colorScheme == .light else { return AppTheme.Colors.stationYellow }
+        let c = contrast == .increased ? Self.lightAccentIncreasedContrastRGB : Self.lightAccentRGB
+        return Color(red: c.r, green: c.g, blue: c.b)
+    }
 
     var body: some View {
         Button {
@@ -34,7 +50,7 @@ struct ProPromoCard: View {
                     HStack(spacing: 8) {
                         Image(systemName: "crown.fill")
                             .font(.subheadline)
-                            .foregroundStyle(AppTheme.Colors.stationYellow)
+                            .foregroundStyle(accent)
                             .accessibilityHidden(true)
                         Text(Self.headline)
                             .font(.headline)
@@ -47,7 +63,7 @@ struct ProPromoCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(Self.callToAction)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.Colors.stationYellow)
+                        .foregroundStyle(accent)
                 }
             }
         }
