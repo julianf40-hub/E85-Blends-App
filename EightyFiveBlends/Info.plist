@@ -12,7 +12,7 @@
         <key>CFBundleURLSchemes</key><array><string>$(NEARBY_E85_URL_SCHEME)</string></array>
     </dict></array>
 	<key>NSUserTrackingUsageDescription</key>
-	<string>85Blends shows ads in the free version. If you allow tracking, those ads may use your activity in other apps and websites. 85Blends works the same either way.</string>
+	<string>With your permission, Google may use your activity across other companies’ apps and websites to personalize ads in 85Blends and measure their effectiveness. Your choice won’t affect access to free features.</string>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-2011940670640942~8655578112</string>
 	<key>LSApplicationQueriesSchemes</key>

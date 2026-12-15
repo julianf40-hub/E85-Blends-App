@@ -43,7 +43,7 @@ struct PrivacyView: View {
                 )
                 InfoCard(
                     title: "Advertising",
-                    message: "Free-tier screens show native ads served by Google Mobile Ads. 85Blends doesn't add extra tracking to personalize them, and a consent prompt lets you control ad privacy where required by law — see Preferences for privacy options. Pro removes Google ads. The unpaid Featured Partner card remains available to all users."
+                    message: "The free version of 85Blends may show Google ads if you allow tracking in iOS and provide any additional consent required by your privacy settings.\n\nWith your permission, Google may use activity across apps and websites to personalize and measure ads.\n\nIf you choose not to allow tracking, you may see a message about 85Blends Pro instead. Your choice won’t affect access to free features.\n\nPro removes Google ads. The unpaid Featured Partner card remains available to everyone.\n\nYou can manage your advertising privacy choices in Preferences, where available."
                 )
                 InfoCard(
                     title: "Community Price Reports",
