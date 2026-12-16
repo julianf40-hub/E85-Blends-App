@@ -935,8 +935,11 @@ struct ProStationsMapView: View {
     private func mapControlButton(systemImage: String, label: String, badge: Int? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
+                // Fixed 17-pt glyph (= .body at the default text size) so it stays centered inside the
+                // fixed 48-pt circle at accessibility text sizes; the Large Content Viewer below gives
+                // the enlarged icon and name on long-press, as with other fixed-size controls.
                 Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppTheme.Colors.textPrimary)
                     .frame(width: 48, height: 48)
                     .background(.ultraThinMaterial, in: Circle())
@@ -955,6 +958,9 @@ struct ProStationsMapView: View {
         .buttonStyle(.plain)
         .contentShape(Circle())
         .accessibilityLabel(badgeAccessibilityLabel(label, badge: badge))
+        .accessibilityShowsLargeContentViewer {
+            Label(label, systemImage: systemImage)
+        }
     }
 
     private func badgeAccessibilityLabel(_ label: String, badge: Int?) -> String {
