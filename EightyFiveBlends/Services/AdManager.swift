@@ -170,6 +170,7 @@ final class AdManager {
             umpCanRequestAds: ConsentInformation.shared.canRequestAds,
             hasDisqualifyingSignal: hasDisqualifyingPrivacySignal
         )
+        E85Diag.log("eligibility.snapshot", "umpCanRequest=\(ConsentInformation.shared.canRequestAds) disqualifyingSignal=\(hasDisqualifyingPrivacySignal) eligible=\(consentAllowsAdRequests)")
     }
 
     /// Re-reads eligibility from the live SDK state and the stored privacy signals. Called when the
@@ -317,12 +318,14 @@ final class AdManager {
             return
         }
         configurationState = .configuring
+        E85Diag.log("configure.enter")
 
         // 2.4.2 ATT branch — Free-only: resolve RevenueCat FIRST. Pro (incl. trial), unknown or
         // failed entitlement: no UMP form, no ATT, no SDK start, no ad request. State returns to
         // .notConfigured so a later foreground (entitlement refreshed / Pro lapsed) can retry,
         // and the consent-pending flag is cleared so nothing else (What's New) waits on ads.
         guard await waitForConfirmedFreeEntitlement() else {
+            E85Diag.log("entitlement.gate", "not-confirmed-free")
             configurationState = .notConfigured
             isInitialConsentResolutionPending = false
             return
@@ -339,6 +342,7 @@ final class AdManager {
             isInitialConsentResolutionPending = false
             return
         }
+        E85Diag.log("entitlement.gate", "confirmed-free,att-authorized")
         isConsentFlowActive = true
         defer { isConsentFlowActive = false }
 
@@ -355,11 +359,14 @@ final class AdManager {
         // isInitialConsentResolutionPending regardless of outcome (including a network/UMP
         // failure — see gatherConsent()), so this function never hangs waiting on it.
         Self.applyRestrictedDataProcessing()   // strict until the ATT state and US signals are read
+        E85Diag.log("ump.sequence.begin", "preexisting-signal=\(AdPrivacyPolicy.hasApplicablePrivacySignal() ? "yes" : "no")")
         await gatherConsent()
+        E85Diag.log("ump.sequence.end")
         // UMP may have written its own signals; re-apply the policy before anything can request ads.
         Self.applyCurrentDataProcessingPolicy()
 
         guard consentAllowsAdRequests else {
+            E85Diag.log("mobileads.start", "skipped-ineligible")
             // Consent isn't known to allow ad requests yet (not yet granted, still required, or
             // the request itself failed — see gatherConsent()). Per Google's own documented UMP
             // integration pattern, the Mobile Ads SDK itself is not started in this case, so no
@@ -396,6 +403,7 @@ final class AdManager {
         #if !DEBUG
         admobDiagnosticsLogger.log("MobileAds.shared.start() about to be called")
         #endif
+        E85Diag.log("mobileads.start", "begin")
         let status = await withCheckedContinuation { (continuation: CheckedContinuation<InitializationStatus, Never>) in
             MobileAds.shared.start { status in
                 // TEMPORARY — logs the instant the SDK's own completion handler fires, before
@@ -409,6 +417,7 @@ final class AdManager {
             }
         }
 
+        E85Diag.log("mobileads.start", "end")
         lastInitializationStatus = status
         configurationState = .configured
 
@@ -484,12 +493,14 @@ final class AdManager {
         parameters.debugSettings = debugSettings
         #endif
 
+        E85Diag.log("ump.requestConsentInfoUpdate", "begin")
         let requestError = await withCheckedContinuation { (continuation: CheckedContinuation<Error?, Never>) in
             ConsentInformation.shared.requestConsentInfoUpdate(with: parameters) { error in
                 continuation.resume(returning: error)
             }
         }
 
+        E85Diag.log("ump.requestConsentInfoUpdate", "end,\(requestError == nil ? "ok" : "error")")
         if let requestError {
             #if !DEBUG
             admobDiagnosticsLogger.error("""
@@ -508,7 +519,9 @@ final class AdManager {
             // called speculatively; this is the one and only place 85Blends presents any
             // consent/privacy UI at launch.
             if let presentingViewController = Self.topMostPresentingViewController() {
+                E85Diag.log("ump.form.loadAndPresentIfRequired", "begin")
                 try await ConsentForm.loadAndPresentIfRequired(from: presentingViewController)
+                E85Diag.log("ump.form.loadAndPresentIfRequired", "end")
             }
         } catch {
             // A failure here (no form loaded, presentation error) still falls through to read
@@ -607,4 +620,27 @@ final class AdManager {
             #endif
         }
     }
+}
+
+// MARK: - Internal-only event diagnostics (event name + relative time + category ONLY)
+/// Never logs consent strings, identifiers, locations, purchase data or payloads. Compiled to a
+/// no-op outside DEBUG/INTERNAL_BUILD.
+enum E85Diag {
+    #if DEBUG || INTERNAL_BUILD
+    private static let t0 = Date()
+    private static var lastContent = ""
+    static func log(_ event: String, _ category: @autoclosure () -> String = "") {
+        let t = Date().timeIntervalSince(t0)
+        NSLog("E85DIAG t=+%.2fs %@ %@", t, event, category())
+    }
+    static func logContent(_ category: @autoclosure () -> String) {
+        let value = category()
+        guard value != lastContent else { return }
+        lastContent = value
+        log("placement.content", value)
+    }
+    #else
+    @inline(__always) static func log(_ event: String, _ category: @autoclosure () -> String = "") {}
+    @inline(__always) static func logContent(_ category: @autoclosure () -> String) {}
+    #endif
 }

@@ -182,6 +182,7 @@ final class NativeAdLoader: NSObject {
         // 2.4.2: restricted data processing on every request (re-asserted per request so UMP or
         // the privacy-options form can never leave it off). See AdManager.applyRestrictedDataProcessing.
         AdManager.applyCurrentDataProcessingPolicy()
+        E85Diag.log("ad.load.request", "canRequestAds=\(AdManager.shared.canRequestAds)")
         loader.load(Request())
     }
 }
@@ -191,7 +192,11 @@ extension NativeAdLoader: NativeAdLoaderDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             // Late callback after a reset, or while ineligible: discard, never display.
-            guard self.pendingGeneration == self.generation, AdManager.shared.canRequestAds else { return }
+            guard self.pendingGeneration == self.generation, AdManager.shared.canRequestAds else {
+                E85Diag.log("ad.callback.received", "discarded generationMatch=\(self.pendingGeneration == self.generation) eligible=\(AdManager.shared.canRequestAds)")
+                return
+            }
+            E85Diag.log("ad.callback.received", "accepted")
             self.nativeAd = nativeAd
             self.state = .loaded
         }
@@ -205,6 +210,7 @@ extension NativeAdLoader: NativeAdLoaderDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard self.pendingGeneration == self.generation else { return }
+            E85Diag.log("ad.callback.failed", "no-fill-or-error")
             self.state = .failed
         }
     }

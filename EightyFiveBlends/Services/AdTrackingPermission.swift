@@ -208,13 +208,14 @@ enum AdPlacementPolicy {
             isEntitlementResolutionPending: isEntitlementResolutionPending,
             hasAuthoritativeProStatus: hasAuthoritativeProStatus
         ) else { return .nothing }
-        guard tracking == .authorized else { return .proPromoCard }
-        if isConsentUnresolved { return .nothing }
-        guard consentAllowsAdRequests else { return .proPromoCard }
+        func note(_ c: AdPlacementContent, _ why: String) -> AdPlacementContent { E85Diag.logContent("\(c) (\(why))"); return c }
+        guard tracking == .authorized else { return note(.proPromoCard, "att-not-authorized") }
+        if isConsentUnresolved { return note(.nothing, "consent-unresolved") }
+        guard consentAllowsAdRequests else { return note(.proPromoCard, "ineligible") }
         switch googleAd {
-        case .loaded: return .googleAd
-        case .failed: return .proPromoCard
-        case .notRequested, .loading: return .nothing
+        case .loaded: return note(.googleAd, "loaded")
+        case .failed: return note(.proPromoCard, "load-failed")
+        case .notRequested, .loading: return note(.nothing, "not-loaded-yet")
         }
     }
 }
