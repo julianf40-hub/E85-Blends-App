@@ -1960,7 +1960,12 @@ struct StationsView: View {
                     .foregroundStyle(AppTheme.Colors.textMuted)
             }
 
-            HStack(spacing: 10) {
+            // 85Blends 2.4.2: at accessibility text sizes the Search button goes under the field instead of
+            // beside it; squeezed beside the field it broke mid-word ("Searc/h"). Default sizes keep one row.
+            let searchRowLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            searchRowLayout {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .font(.subheadline)
@@ -2280,8 +2285,14 @@ struct StationsView: View {
     @ViewBuilder
     private func selectedMapStationCard(_ station: SavedStationMapItem) -> some View {
         let community = selectedMapStationCommunityPrice(for: station)
+        // 85Blends 2.4.2: at accessibility text sizes the date goes under the name instead of beside it, where
+        // the station name broke mid-word ("Chevr/on"). Default sizes keep the single row.
+        let stacksPreview = dynamicTypeSize.isAccessibilitySize
+        let previewLayout = stacksPreview
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
 
-        HStack(spacing: 12) {
+        previewLayout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(station.name.isEmpty ? "Unnamed Station" : station.name)
                     .font(.headline)
@@ -2312,12 +2323,15 @@ struct StationsView: View {
                 }
             }
 
-            Spacer()
+            if stacksPreview == false {
+                Spacer()
+            }
 
             Text(station.lastUpdated.formatted(date: .abbreviated, time: .omitted))
                 .font(.caption)
                 .foregroundStyle(AppTheme.Colors.textMuted)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(AppTheme.Colors.cardBackground)
         .overlay(
@@ -4235,6 +4249,7 @@ enum CommunityPriceParity {
 }
 
 private struct StationRowCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let station: FuelStation
     let communitySummary: CommunityPriceSummary?
     let communityEthanolSummary: CommunityEthanolSummary?
@@ -4317,7 +4332,13 @@ private struct StationRowCard: View {
             // prior five-plus separate price/community/ethanol blocks. Scannable in ~1-2
             // seconds: value first, one compact freshness/status caption underneath, a single
             // shared community disclaimer beneath both columns instead of one per metric.
-            HStack(alignment: .top, spacing: 16) {
+            // 85Blends 2.4.2: at accessibility text sizes the two columns stack (ethanol under price) instead of
+            // sharing the row, where the headers broke mid-word ("ETHAN/OL"). Default sizes keep two columns.
+            let stacksPriceColumns = dynamicTypeSize.isAccessibilitySize
+            let priceColumnsLayout = stacksPriceColumns
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+            priceColumnsLayout {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("E85 PRICE")
                         .font(.caption2.weight(.bold))
@@ -4350,9 +4371,11 @@ private struct StationRowCard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(priceAccessibilityLabel)
 
-                Spacer(minLength: 0)
+                if stacksPriceColumns == false {
+                    Spacer(minLength: 0)
+                }
 
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: stacksPriceColumns ? .leading : .trailing, spacing: 3) {
                     Text("ETHANOL")
                         .font(.caption2.weight(.bold))
                         .tracking(0.9)
@@ -4379,7 +4402,11 @@ private struct StationRowCard: View {
             }
 
             VStack(spacing: 10) {
-                HStack(spacing: 10) {
+                // 85Blends 2.4.2: at accessibility text sizes Directions and Price / E% stack full-width instead of
+                // sharing the row, where their titles broke mid-word. Default sizes keep the side-by-side pair.
+                (stacksPriceColumns
+                    ? AnyLayout(VStackLayout(spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 10))) {
                     Button {
                         directionsMessage = directionsAction()
                     } label: {
@@ -4808,9 +4835,23 @@ private struct LiveStationRowCard: View {
     let directionsAction: () -> String?
     let reportPriceAction: () -> Void
     let saveAction: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var directionsMessage: String?
 
+    private var distanceBadge: some View {
+        Text(String(format: "%.1f mi", station.distanceMiles))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(AppTheme.Colors.primaryGreen)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(AppTheme.Colors.primaryGreen.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
     var body: some View {
+        // 85Blends 2.4.2: at accessibility text sizes the distance badge goes under the name and address instead
+        // of taking a column beside them, where names and addresses broke mid-word ("Allianc/e", "Phoeni/x").
+        let stacksDistance = dynamicTypeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
@@ -4831,18 +4872,19 @@ private struct LiveStationRowCard: View {
                     Text(locationLine)
                         .font(.subheadline)
                         .foregroundStyle(AppTheme.Colors.textSecondary)
+
+                    if stacksDistance, station.distanceMiles > 0 {
+                        distanceBadge
+                            .padding(.top, 4)
+                    }
                 }
 
-                Spacer()
+                if stacksDistance == false {
+                    Spacer()
 
-                if station.distanceMiles > 0 {
-                    Text(String(format: "%.1f mi", station.distanceMiles))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.Colors.primaryGreen)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.Colors.primaryGreen.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    if station.distanceMiles > 0 {
+                        distanceBadge
+                    }
                 }
             }
 
@@ -4861,7 +4903,11 @@ private struct LiveStationRowCard: View {
             communityPricePreview
             CommunityEthanolPreview(summary: communityEthanolSummary)
 
-            HStack(spacing: 8) {
+            // 85Blends 2.4.2: at accessibility text sizes the three actions stack full-width instead of sharing
+            // the row, where their titles broke mid-word ("Directio/ns", "Favorit/e"). Default sizes keep one row.
+            (stacksDistance
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))) {
                 stationActionButton(
                     title: "Directions",
                     systemImage: "location.fill",
