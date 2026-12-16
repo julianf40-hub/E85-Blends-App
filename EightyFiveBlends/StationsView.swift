@@ -77,7 +77,6 @@ struct StationsView: View {
     // in AppPreferences.swift and usesPremiumStationsMapPresentation below.
     @AppStorage(AppPreferenceKey.proStationsLayout) private var proStationsLayoutRaw = ProStationsLayout.map.rawValue
     @State private var priceInput = ""
-    @State private var priceNoteInput = ""
     @State private var priceValidationMessage: String?
     // Pre-commit fix (validation pass) — inline "could not report to the community, try
     // again" text for the compact post-navigation reporter only (see savePriceUpdate). The
@@ -1165,7 +1164,6 @@ struct StationsView: View {
             StationPriceUpdateSheet(
                 context: context,
                 priceInput: $priceInput,
-                noteInput: $priceNoteInput,
                 validationMessage: $priceValidationMessage,
                 isSubmittingCommunityPrice: isSubmittingCommunityPrice,
                 saveAndReportAction: { savePriceUpdate(for: context, reportToCommunity: true) },
@@ -3461,7 +3459,6 @@ struct StationsView: View {
         // A celebration from a previous report shouldn't linger into an unrelated new operation.
         dismissCommunityReportSuccess()
         priceInput = station.lastKnownE85Price > 0 ? String(format: "%.2f", station.lastKnownE85Price) : ""
-        priceNoteInput = station.notes
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
         localSaveNotice = nil
@@ -3475,7 +3472,6 @@ struct StationsView: View {
         // Same as the saved-station overload above — Nearby and Saved share identical handling.
         dismissCommunityReportSuccess()
         priceInput = ""
-        priceNoteInput = ""
         remoteReportFailureMessage = nil
         localSaveNotice = nil
         priceValidationMessage = nil
@@ -3496,7 +3492,6 @@ struct StationsView: View {
     private func beginPriceUpdate(fromPendingContribution contribution: PendingPriceContribution) {
         dismissCommunityReportSuccess()
         priceInput = ""
-        priceNoteInput = ""
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
         localSaveNotice = nil
@@ -3520,7 +3515,6 @@ struct StationsView: View {
         isSubmittingCommunityEthanol = false
         priceUpdateContext = nil
         priceInput = ""
-        priceNoteInput = ""
         priceValidationMessage = nil
         remoteReportFailureMessage = nil
         localSaveNotice = nil
@@ -3598,8 +3592,7 @@ struct StationsView: View {
         }
 
         let roundedLocalPrice = roundedPrice(parsedPrice)
-        let trimmedNote = priceNoteInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = upsertLocalStation(for: context, price: roundedLocalPrice, note: trimmedNote)
+        _ = upsertLocalStation(for: context, price: roundedLocalPrice)
         do {
             try modelContext.save()
             // Save Locally gets its one success haptic right here. Save & Report defers success
@@ -3666,7 +3659,6 @@ struct StationsView: View {
                     stationID: communityStationID,
                     price: roundedLocalPrice,
                     reportedAt: .now,
-                    notes: trimmedNote.isEmpty ? nil : trimmedNote,
                     appVersion: appVersionString
                 )
                 confirmedPrice = report.price
@@ -3782,7 +3774,6 @@ struct StationsView: View {
         }
 
         isSubmittingCommunityEthanol = true
-        let trimmedNote = priceNoteInput.trimmingCharacters(in: .whitespacesAndNewlines)
 
         Task {
             var failureMessage: String?
@@ -3810,7 +3801,6 @@ struct StationsView: View {
                     stationID: communityStationID,
                     ethanolPercentage: percentage,
                     reportedAt: .now,
-                    notes: trimmedNote.isEmpty ? nil : trimmedNote,
                     appVersion: appVersionString
                 )
                 confirmedPercentage = report.ethanolPercentage
@@ -3845,8 +3835,7 @@ struct StationsView: View {
 
     private func upsertLocalStation(
         for context: StationPriceUpdateContext,
-        price: Double,
-        note: String
+        price: Double
     ) -> FuelStation {
         let station: FuelStation
 
@@ -3878,7 +3867,7 @@ struct StationsView: View {
         station.lastKnownE85Price = price
         station.lastUpdated = .now
         station.updatedAt = .now
-        station.notes = note
+        // 85Blends 2.4.2 — a price/ethanol report never reads or writes the station's private note.
         return station
     }
 
@@ -5170,7 +5159,7 @@ private struct StationPriceUpdateContext: Identifiable {
     /// fields, never from a FuelStation/LiveFuelStation object: MapsRoutingHelper recorded this
     /// contribution from a plain MapsRoutingDestination, which may not correspond to any object
     /// currently held anywhere in this view (a not-yet-saved Nearby result is the common case).
-    /// `station: nil` here means upsertLocalStation(for:price:note:) falls back to
+    /// `station: nil` here means upsertLocalStation(for:price:) falls back to
     /// matchingSavedStation(for:) — exactly the same resolve-or-create path `.live(_:)` already
     /// relies on — so no special-case handling is needed anywhere downstream.
     static func postNavigation(
@@ -5229,7 +5218,6 @@ private struct StationPriceUpdateContext: Identifiable {
 private struct StationPriceUpdateSheet: View {
     let context: StationPriceUpdateContext
     @Binding var priceInput: String
-    @Binding var noteInput: String
     @Binding var validationMessage: String?
     let isSubmittingCommunityPrice: Bool
     let saveAndReportAction: () -> Void
@@ -5298,7 +5286,6 @@ private struct StationPriceUpdateSheet: View {
     /// `.full` mode's existing manual-tap-to-focus behavior is otherwise unchanged.
     private enum FocusedReportField: Hashable {
         case price
-        case note
         case ethanol
     }
     @FocusState private var focusedField: FocusedReportField?
@@ -5382,25 +5369,6 @@ private struct StationPriceUpdateSheet: View {
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .stroke(validationMessage == nil ? AppTheme.Colors.border : AppTheme.Colors.warningRed, lineWidth: 1)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Note")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(AppTheme.Colors.textSecondary)
-
-                            TextField("Optional local note", text: $noteInput, axis: .vertical)
-                                .lineLimit(2...4)
-                                .focused($focusedField, equals: .note)
-                                .foregroundStyle(AppTheme.Colors.textPrimary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .background(AppTheme.Colors.surface)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(AppTheme.Colors.border, lineWidth: 1)
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
