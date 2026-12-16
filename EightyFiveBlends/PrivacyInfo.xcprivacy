@@ -120,9 +120,12 @@
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<!-- CA92.1: the app's own standard UserDefaults. 1C8F.1: the shared App Group suite the app
+			     reads and writes with the Nearby E85 widget (snapshot refresh, zoom, access state). -->
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 	</array>
