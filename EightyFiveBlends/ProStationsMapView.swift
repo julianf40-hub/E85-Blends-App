@@ -481,7 +481,9 @@ struct ProStationsMapView: View {
                 mapPosition = .region(StationsMapFit.region(
                     center: fitCenter,
                     radiusMiles: fitRadiusMiles,
-                    stationCoordinates: inRadius.map(\.coordinate)
+                    stationCoordinates: inRadius.map(\.coordinate),
+                    viewport: viewport,
+                    marker: .pro
                 ))
             }
             return

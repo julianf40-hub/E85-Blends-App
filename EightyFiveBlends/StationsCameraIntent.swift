@@ -177,8 +177,15 @@ extension StationsMapFit {
         center: CLLocationCoordinate2D,
         radiusMiles: Double,
         stationCoordinates: [CLLocationCoordinate2D],
-        viewport: StationsMapViewport = .zero
+        viewport: StationsMapViewport = .zero,
+        marker: StationsMapMarkerMetrics? = nil
     ) -> MKCoordinateRegion {
+        if let marker, stationCoordinates.isEmpty == false,
+           let region = markerAwareRegion(
+               points: stationCoordinates.map { FitPoint(coordinate: $0, marker: marker) } + [FitPoint(coordinate: center, marker: nil)],
+               viewport: viewport) {
+            return region
+        }
         let base: MKCoordinateRegion
         if stationCoordinates.isEmpty {
             let diameter = radiusMiles * 2 * metersPerMile * emptySearchAreaPaddingFactor

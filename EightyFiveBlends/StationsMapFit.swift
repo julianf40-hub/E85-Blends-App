@@ -47,8 +47,17 @@ enum StationsMapFit {
     static func region(
         center: CLLocationCoordinate2D,
         radiusMiles: Double,
-        stationCoordinates: [CLLocationCoordinate2D]
+        stationCoordinates: [CLLocationCoordinate2D],
+        viewport: StationsMapViewport = .zero,
+        marker: StationsMapMarkerMetrics? = nil
     ) -> MKCoordinateRegion {
+        // Marker-aware fit (see StationsMapMarkerFit.swift) once the map's size is known; otherwise the
+        // coordinate-only fit below, exactly as before.
+        if let marker, stationCoordinates.isEmpty == false,
+           let region = markerAwareRegion(points: stationCoordinates.map { FitPoint(coordinate: $0, marker: marker) },
+                                          viewport: viewport) {
+            return region
+        }
         switch stationCoordinates.count {
         case 0:
             let diameterMeters = radiusMiles * 2 * metersPerMile * emptySearchAreaPaddingFactor

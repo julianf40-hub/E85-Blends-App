@@ -131,6 +131,8 @@ struct StationsView: View {
     @State private var cameraState = StationsCameraState()
     // The Pro map's measured overlay insets, so fits keep pins clear of the header, bottom card and control column.
     @State private var premiumViewport = StationsMapViewport.zero
+    /// 85Blends 2.4.2 — the Free map's measured size and control insets, for the marker-aware fit.
+    @State private var classicMapViewport = StationsMapViewport.zero
     // My Location asked for a fresh fix; recentre once when it arrives (cleared by a pan).
     @State private var awaitingMyLocationFix = false
     // The typed city/ZIP the newest typed search used, so a radius change can tell "typed but not searched yet".
@@ -1866,6 +1868,11 @@ struct StationsView: View {
                 }
             }
             .frame(height: height)
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { updateClassicMapViewport(proxy.size) }
+                    .onChange(of: proxy.size) { _, newSize in updateClassicMapViewport(newSize) }
+            })
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -2395,6 +2402,12 @@ struct StationsView: View {
         refreshCommunityPricePreviews()
     }
 
+    /// The location button (32 pt + 8 pt margin) is the only control over the Free map; its column stays clear.
+    private func updateClassicMapViewport(_ size: CGSize) {
+        let next = StationsMapViewport(size: size, topInset: 0, bottomInset: 0, leadingInset: 0, trailingInset: 40)
+        if next != classicMapViewport { classicMapViewport = next }
+    }
+
     private func recenterMap() {
         // 85Blends 2.4.2 — fit only the stations within the selected radius of the active
         // search center (the same list the station count shows). Falls through to the old
@@ -2404,7 +2417,9 @@ struct StationsView: View {
             mapPosition = .region(StationsMapFit.region(
                 center: center,
                 radiusMiles: selectedRadiusMiles,
-                stationCoordinates: inRadius
+                stationCoordinates: inRadius,
+                viewport: classicMapViewport,
+                marker: .classic
             ))
             return
         }
@@ -3111,7 +3126,8 @@ struct StationsView: View {
         guard let center = mapFitCenter, let inRadius = classicMapCoordinatesInRadius else { return }
         let region = StationsMapFit.searchFitRegion(
             center: center, radiusMiles: selectedRadiusMiles, stationCoordinates: inRadius,
-            viewport: usesPremiumStationsMapPresentation ? premiumViewport : .zero
+            viewport: usesPremiumStationsMapPresentation ? premiumViewport : classicMapViewport,
+            marker: usesPremiumStationsMapPresentation ? .pro : .classic
         )
         withAnimation { mapPosition = .region(region) }
         // The explicit fit supersedes the one-time user+nearest-station frame.
