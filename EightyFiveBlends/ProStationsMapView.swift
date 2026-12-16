@@ -945,8 +945,11 @@ struct ProStationsMapView: View {
                     .background(.ultraThinMaterial, in: Circle())
 
                 if let badge, badge > 0 {
+                    // Fixed 11-pt count (= .caption2 at the default text size) so the badge stays a small corner
+                    // badge on the fixed 48-pt circle at accessibility sizes; the count is also in the button's
+                    // accessibility label and the Large Content Viewer.
                     Text("\(badge)")
-                        .font(.caption2.weight(.bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(4)
                         .frame(minWidth: 16, minHeight: 16)
@@ -959,7 +962,7 @@ struct ProStationsMapView: View {
         .contentShape(Circle())
         .accessibilityLabel(badgeAccessibilityLabel(label, badge: badge))
         .accessibilityShowsLargeContentViewer {
-            Label(label, systemImage: systemImage)
+            Label(badgeAccessibilityLabel(label, badge: badge), systemImage: systemImage)
         }
     }
 
