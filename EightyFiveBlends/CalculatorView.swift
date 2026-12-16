@@ -1917,7 +1917,7 @@ private struct ExpandableSection<Content: View>: View {
     }
 }
 
-private struct CalculatorCard<Content: View>: View {
+struct CalculatorCard<Content: View>: View {
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -1927,7 +1927,12 @@ private struct CalculatorCard<Content: View>: View {
     var body: some View {
         content
             .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // minWidth 0: the card always takes exactly the width it is offered. Without it, a header whose text
+            // rounds a third of a point wider (the dynamic "Fuel Assumptions — E85 …" summary) widened the card, and
+            // with it the whole Calculator scroll content, to 370.67 pt in a 370 pt column. That left the native ad
+            // at a fractional x (33.67) inside a scroll view wider than the window, which Google's Native Ad
+            // Validator reported as "Advertiser assets outside native ad view". Nothing changes at normal widths.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .background(AppTheme.Colors.elevatedCardBackground)
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
