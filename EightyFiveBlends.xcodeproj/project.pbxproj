@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F497B3242EA824B40EED53FA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1BF3916DEE9332DFB78061F7 /* PrivacyInfo.xcprivacy */; };
 		0EDBA4B3D15DD070C71D485B /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CFF8B729DDDAFF2AF4FA7C20 /* Foundation.framework */; };
 		11DBD88766C7B04F7043163A /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = B5D95B9F9BAE30DAB1CCE567 /* GoogleMobileAds */; };
 		1FD94376DFEBAF890E2BB805 /* NearbyE85Widget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2171CB5719C29F9BA46E78 /* NearbyE85Widget.swift */; };
@@ -98,6 +99,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1BF3916DEE9332DFB78061F7 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0E64ADDC97421F09396F9DE4 /* NearbyE85Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NearbyE85Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1183F81018E00451620EF66D /* NearbyE85Widget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = NearbyE85Widget.entitlements; sourceTree = "<group>"; };
 		44309B0A2FE7FDD500304289 /* RouteE85Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteE85Planner.swift; sourceTree = "<group>"; };
@@ -265,6 +267,7 @@
 				44E16BB1304E6D0A0032D909 /* NearbyE85ZoomIntent.swift */,
 				44E16BB7304E81CC0032D909 /* NearbyE85RefreshIntent.swift */,
 				44AB00002F00000100A0E851 /* NearbyE85WidgetRefresh.swift */,
+				1BF3916DEE9332DFB78061F7 /* PrivacyInfo.xcprivacy */,
 			);
 			path = NearbyE85Widget;
 			sourceTree = "<group>";
@@ -461,6 +464,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F497B3242EA824B40EED53FA /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
