@@ -1123,7 +1123,11 @@ struct ProStationsMapView: View {
                         .accessibilityLabel("Close station details")
                     }
 
-                    HStack(spacing: 12) {
+                    // 85Blends 2.4.2: at accessibility text sizes distance, Saved and Favorite stack instead of sharing
+                    // one row, where they broke mid-word ("Sa/ve/d"). Default sizes keep the single row.
+                    (dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        : AnyLayout(HStackLayout(spacing: 12))) {
                         if let distanceMiles = item.distanceMiles {
                             Label(String(format: "%.1f mi", distanceMiles), systemImage: "location.fill")
                                 .font(.caption.weight(.semibold))
