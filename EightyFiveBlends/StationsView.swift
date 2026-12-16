@@ -132,6 +132,10 @@ struct StationsView: View {
     @State private var premiumViewport = StationsMapViewport.zero
     /// 85Blends 2.4.2 — the Free map's measured size and control insets, for the marker-aware fit.
     @State private var classicMapViewport = StationsMapViewport.zero
+    /// 85Blends 2.4.2 — the last search-area fit: the viewport it was computed for and the region it set. Lets the
+    /// same fit be re-applied when the space it was computed for changes underneath it (see
+    /// refitSearchAreaIfViewportChanged).
+    @State private var lastSearchAreaFit: StationsSearchAreaFitRecord?
     // My Location asked for a fresh fix; recentre once when it arrives (cleared by a pan).
     @State private var awaitingMyLocationFix = false
     // The typed city/ZIP the newest typed search used, so a radius change can tell "typed but not searched yet".
@@ -1110,6 +1114,12 @@ struct StationsView: View {
         .onChange(of: stationListFilter) { _, _ in
             refreshCommunityPricePreviews()
         }
+        .onChange(of: premiumViewport) { _, newViewport in
+            refitSearchAreaIfViewportChanged(newViewport, premium: true)
+        }
+        .onChange(of: classicMapViewport) { _, newViewport in
+            refitSearchAreaIfViewportChanged(newViewport, premium: false)
+        }
         .onChange(of: locationManager.latestCoordinate) { _, coordinate in
             guard let coordinate else { return }
             // Cross-launch cache (2.3.2, PR #54, section 28) — CRITICAL ordering: resolve any
@@ -1772,16 +1782,26 @@ struct StationsView: View {
 
     private func mapSection(height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "map.fill")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(AppTheme.Colors.primaryGreen)
+            // 85Blends 2.4.2 — at accessibility text sizes "Show All" moves under the title instead of sharing its
+            // row: squeezed beside the title it wrapped one letter per line. Default sizes keep the single row.
+            let stacksHeader = dynamicTypeSize.isAccessibilitySize
+            let headerLayout = stacksHeader
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            headerLayout {
+                HStack(spacing: 8) {
+                    Image(systemName: "map.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(AppTheme.Colors.primaryGreen)
 
-                Text("Station Map")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppTheme.Colors.textPrimary)
+                    Text("Station Map")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
+                }
 
-                Spacer()
+                if stacksHeader == false {
+                    Spacer()
+                }
 
                 if mappableStations.isEmpty == false || liveMapStations.isEmpty == false {
                     Button {
@@ -3128,8 +3148,28 @@ struct StationsView: View {
             marker: usesPremiumStationsMapPresentation ? .pro : .classic
         )
         withAnimation { mapPosition = .region(region) }
+        lastSearchAreaFit = StationsSearchAreaFitRecord(
+            viewport: usesPremiumStationsMapPresentation ? premiumViewport : classicMapViewport,
+            premium: usesPremiumStationsMapPresentation,
+            region: region
+        )
         // The explicit fit supersedes the one-time user+nearest-station frame.
         premiumNearbyFramingState = .framedWithStation
+    }
+
+    /// 85Blends 2.4.2 — re-applies the last search-area fit when the map's usable area changed under it: the Pro
+    /// header grew with a larger text size, the map was first measured after the fit, or the map changed size. At
+    /// the largest text sizes the header covers most of the Pro map, so a fit computed for the old header left pins
+    /// hidden behind it. This is the SAME fit re-solved for the new space, never a new frame. It does nothing once
+    /// the driver has panned or zoomed, or once anything else has moved the camera since that fit, and a change of
+    /// the bottom card alone (selecting a station) never refits.
+    private func refitSearchAreaIfViewportChanged(_ newViewport: StationsMapViewport, premium: Bool) {
+        guard let last = lastSearchAreaFit, last.premium == premium,
+              premium == usesPremiumStationsMapPresentation,
+              cameraState.userMovedSinceFit == false,
+              last.stillShows(mapPosition.region),
+              last.needsRefit(for: newViewport) else { return }
+        fitCameraToSearchArea()
     }
 
     /// Whether a search answer may replace the current results and caches: any answer with stations, or a complete
@@ -4713,8 +4753,12 @@ private struct StationMapPin: View {
                             .stroke(isSelected ? AppTheme.Colors.primaryGreen : AppTheme.Colors.borderColor, lineWidth: 1.5)
                     )
 
+                // 85Blends 2.4.2 — a fixed glyph size (the default-size .caption value) so the pin keeps the size the
+                // marker-aware fit assumes (StationsMapMarkerMetrics.classic). A .caption glyph grew with Dynamic Type
+                // and, at accessibility sizes, burst the circle: pins overlapped and heads were clipped at the card
+                // edge. The station name under the pin (the annotation title) still scales. Same rule as ProStationMapPin.
                 Image(systemName: "fuelpump.fill")
-                    .font(.caption.weight(.bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(isSelected ? AppTheme.Colors.charcoal : AppTheme.Colors.primaryGreen)
             }
 
@@ -4741,8 +4785,9 @@ private struct LiveStationMapPin: View {
                     .fill(AppTheme.Colors.stationYellow)
                     .frame(width: 28, height: 28)
 
+                // Fixed glyph size, as in StationMapPin above (the default-size .caption2 value).
                 Image(systemName: "fuelpump.fill")
-                    .font(.caption2.weight(.bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(AppTheme.Colors.charcoal)
             }
 

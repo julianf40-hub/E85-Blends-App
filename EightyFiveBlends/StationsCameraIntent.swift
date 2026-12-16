@@ -227,3 +227,33 @@ extension StationsMapFit {
         return MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta))
     }
 }
+
+/// 85Blends 2.4.2 — the last search-area fit: the viewport it was solved for and the region it set.
+struct StationsSearchAreaFitRecord {
+    var viewport: StationsMapViewport
+    var premium: Bool
+    var region: MKCoordinateRegion
+
+    /// Only changes to the space the pins were fitted into count: the map's size, the top overlay (the Pro header)
+    /// and the side control column. The bottom card's height changes when a station is selected; that never refits.
+    /// A sub-point change is measurement noise.
+    func needsRefit(for newViewport: StationsMapViewport) -> Bool {
+        guard newViewport.size.width > 1, newViewport.size.height > 1 else { return false }
+        func moved(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) >= 1 }
+        return moved(viewport.size.width, newViewport.size.width)
+            || moved(viewport.size.height, newViewport.size.height)
+            || moved(viewport.topInset, newViewport.topInset)
+            || moved(viewport.trailingInset, newViewport.trailingInset)
+    }
+
+    /// True while the camera still shows the region this fit set, so nothing else (Show All, My Location, a typed
+    /// search's own framing, a pan) has moved it since.
+    func stillShows(_ current: MKCoordinateRegion?) -> Bool {
+        guard let current else { return false }
+        let tolerance = 1e-9
+        return abs(current.center.latitude - region.center.latitude) < tolerance
+            && abs(current.center.longitude - region.center.longitude) < tolerance
+            && abs(current.span.latitudeDelta - region.span.latitudeDelta) < tolerance
+            && abs(current.span.longitudeDelta - region.span.longitudeDelta) < tolerance
+    }
+}
