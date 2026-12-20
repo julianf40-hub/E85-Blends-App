@@ -201,9 +201,36 @@ struct StationsView: View {
 
     // MARK: - Unified display model
 
+    /// 85Blends 2.4.2 Build 298 — the live results that belong to the active search area: within
+    /// the selected radius of mapFitCenter (the typed city/ZIP or the searched location, else the
+    /// driver), using the same distance test as the station count (StationsMapFit). Build 297 kept
+    /// listing, pinning and (Pro) swiping through the results of an earlier, wider search after the
+    /// radius was narrowed, while the count above them already used the new radius.
+    ///
+    /// Derived on read only: `liveStations` itself is never changed, so the caches, search coverage,
+    /// capped-result wording, community price previews and radius-change planning keep using the
+    /// full loaded answer, and narrowing then widening back within the searched radius restores
+    /// the same results with no network request. A result without a usable coordinate can't be
+    /// verified as inside the radius and is left out while a center is known. With no center
+    /// known, every result is kept, as before.
+    private var liveStationsInSearchArea: [LiveFuelStation] {
+        StationsMapFit.liveStationsInSearchArea(
+            liveStations,
+            coordinate: { station in
+                isValidCoordinate(latitude: station.latitude, longitude: station.longitude)
+                    ? CLLocationCoordinate2D(latitude: station.latitude, longitude: station.longitude) : nil
+            },
+            center: mapFitCenter,
+            radiusMiles: selectedRadiusMiles
+        )
+    }
+
     private var unifiedItems: [StationDisplayItem] {
         var items: [StationDisplayItem] = []
         var mergedNearbyIDs = Set<UUID>()
+        // 85Blends 2.4.2 Build 298 — search-area results only (computed once here); a saved station
+        // whose live match is outside the radius stays listed as a saved station.
+        let liveStations = liveStationsInSearchArea
 
         for saved in stations {
             if let nearby = liveStations.first(where: { matchesSavedStation(saved, liveStation: $0) }) {
@@ -294,8 +321,15 @@ struct StationsView: View {
 
     private let stationCoordinateTolerance = 0.0005
 
+    /// 85Blends 2.4.2 Build 298 — Classic live pins follow the search area too (saved pins don't).
     private var liveMapStations: [LiveFuelStation] {
-        liveStations.filter { isValidCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+        liveStationsInSearchArea.filter { isValidCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+
+    /// 85Blends 2.4.2 Build 298 — Build 297's "any live pin loaded" test (every valid result, whatever the
+    /// radius), kept for the Show All button and the map's "Enable location" hint so their behavior is unchanged.
+    private var hasAnyLoadedLiveMapStation: Bool {
+        liveStations.contains { isValidCoordinate(latitude: $0.latitude, longitude: $0.longitude) }
     }
 
     // MARK: - Pro premium map presentation
@@ -473,6 +507,22 @@ struct StationsView: View {
     /// The Free map's view of stationsInSearchArea.
     private var classicMapCoordinatesInRadius: [CLLocationCoordinate2D]? {
         stationsInSearchArea?.map(\.coordinate)
+    }
+
+    /// 85Blends 2.4.2 Build 298 — the saved stations (by SwiftData identity, never by coordinate) that
+    /// are in the search area, with the same membership as stationsInSearchArea (each station's map
+    /// coordinate, live-preferred for a merged station). Used only to reconcile the Classic map's
+    /// selected saved station; skips the price/ethanol presentation work premiumStationMapItems does.
+    /// nil when no center is known.
+    private var savedStationIDsInSearchArea: [PersistentIdentifier]? {
+        guard let center = mapFitCenter else { return nil }
+        let candidates: [(id: PersistentIdentifier, coordinate: CLLocationCoordinate2D)] = unifiedItems.compactMap { item in
+            guard let saved = item.savedStation, let coordinate = premiumMapCoordinate(for: item) else { return nil }
+            return (saved.persistentModelID, coordinate)
+        }
+        return StationsMapFit.stationsWithinRadius(
+            candidates, coordinate: \.coordinate, center: center, radiusMiles: selectedRadiusMiles
+        ).map(\.id)
     }
 
     /// 85Blends 2.4.2 — widening the radius past what the latest search covered repeats that search
@@ -1083,6 +1133,17 @@ struct StationsView: View {
         .onChange(of: selectedRadius) { oldRadius, newRadius in
             handleRadiusChange(from: oldRadius, to: newRadius)
         }
+        // 85Blends 2.4.2 Build 298 — Classic map (Free and Pro Classic): the same rule as the Pro map's
+        // card. When the search area changes, a selected saved station that was in the previous area
+        // and isn't in the new one is deselected; one picked from outside the area stays selected.
+        // Identity is the saved station's PersistentIdentifier. No camera move, search or radius change.
+        .onChange(of: savedStationIDsInSearchArea) { previousArea, currentArea in
+            if StationsMapFit.shouldDismissSelection(
+                selectedMapStationID, previousArea: previousArea, currentArea: currentArea, isSameStation: ==
+            ) {
+                selectedMapStationID = nil
+            }
+        }
         .onChange(of: usesPremiumStationsMapPresentation) { _, _ in
             // PR B adversarial audit finding — selectedMapStationID only has meaning for the
             // OLD embedded map's own tap-to-select UI (selectedMapStationCard); recenterMap()
@@ -1552,7 +1613,9 @@ struct StationsView: View {
         case .all:
             var parts: [String] = []
             if stations.count > 0 { parts.append("\(stations.count) saved") }
-            if liveStations.count > 0 { parts.append("\(liveStations.count) nearby") }
+            // 85Blends 2.4.2 Build 298 — the nearby results actually listed (search area only).
+            let nearbyCount = liveStationsInSearchArea.count
+            if nearbyCount > 0 { parts.append("\(nearbyCount) nearby") }
             return parts.isEmpty ? "Find and save E85 stations." : parts.joined(separator: " · ")
         case .saved:
             return "Favorites pinned first, then recently updated."
@@ -1566,7 +1629,9 @@ struct StationsView: View {
                 }
                 return "Tap Find Nearby E85 or search an area above."
             }
-            return "\(liveStations.count) results near \(stationSearchSource.displayName) within \(selectedRadius)."
+            // 85Blends 2.4.2 Build 298 — counts the results listed below (within the selected radius), not every result
+            // an earlier, wider search loaded.
+            return "\(liveStationsInSearchArea.count) results near \(stationSearchSource.displayName) within \(selectedRadius)."
         }
     }
 
@@ -1803,7 +1868,9 @@ struct StationsView: View {
                     Spacer()
                 }
 
-                if mappableStations.isEmpty == false || liveMapStations.isEmpty == false {
+                // 85Blends 2.4.2 Build 298 — whether anything is loaded at all (every valid live result, not
+                // only the search area's), so narrowing to a radius with no station keeps Show All as in 297.
+                if mappableStations.isEmpty == false || hasAnyLoadedLiveMapStation {
                     Button {
                         recenterMap()
                         AppHaptics.selection()
@@ -1873,7 +1940,7 @@ struct StationsView: View {
                     )
                     .padding(10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if mappableStations.isEmpty, liveMapStations.isEmpty {
+                } else if mappableStations.isEmpty, hasAnyLoadedLiveMapStation == false {
                     Text("Enable location or search nearby E85 to center the map near you.")
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(AppTheme.Colors.textSecondary)

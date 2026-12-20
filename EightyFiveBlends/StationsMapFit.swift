@@ -367,3 +367,120 @@ enum StationsLiveSearchOutcome: Equatable {
     /// The search failed, or returned an answer too incomplete to trust as "no stations".
     case failed
 }
+
+// MARK: - 85Blends 2.4.2 (Build 298) — radius-scoped live results and local browsing
+
+/// 85Blends 2.4.2 Build 298 — the station radius corrections shared by Free, Pro Classic and the Pro map.
+///
+/// Build 297 counted and framed only the stations within the selected radius of the active search
+/// center, but the live results list, the live pins and the Pro card swipe sequence still used every
+/// loaded station: the results of an earlier, wider search after the radius was narrowed, and (for
+/// Pro swiping) every saved station anywhere. These helpers give all of them the same radius test
+/// the count uses. Pure functions only: no location authorization, no network, no stored state.
+extension StationsMapFit {
+
+    /// Live search results that belong to the active search area, in their original order.
+    ///
+    /// - No known center (nothing searched and no location fix): every result, as before 2.4.2.
+    /// - Known center: only results whose coordinate is within `radiusMiles` of it, using the same
+    ///   inclusive distance test as `stationsWithinRadius`, so a station on the edge is treated the
+    ///   same way by the count and the list.
+    /// - A result without a usable coordinate (`coordinate` returns nil) can't be verified as
+    ///   inside the radius, so it is left out while a center is known. The loaded data itself is
+    ///   untouched; it reappears if the center becomes unknown.
+    static func liveStationsInSearchArea<Item>(
+        _ items: [Item],
+        coordinate: (Item) -> CLLocationCoordinate2D?,
+        center: CLLocationCoordinate2D?,
+        radiusMiles: Double
+    ) -> [Item] {
+        guard let center else { return items }
+        let centerLocation = CLLocation(latitude: center.latitude, longitude: center.longitude)
+        let radiusMeters = radiusMiles * metersPerMile
+        return items.filter { item in
+            guard let point = coordinate(item) else { return false }
+            return CLLocation(latitude: point.latitude, longitude: point.longitude)
+                .distance(from: centerLocation) <= radiusMeters
+        }
+    }
+
+    /// The Pro card browse order (swipe, VoiceOver Next/Previous and the "N of M" indicator):
+    /// nearest to farthest, then case-insensitive name, then `tieKey` as a last, stable resort so
+    /// repeated calls always return the same order.
+    ///
+    /// With a known `center` the distance is measured from it for every station, saved-only
+    /// stations included (they carry no search distance of their own). Without a center the
+    /// stored `fallbackDistanceMiles` is used and stations without one go last, which is the
+    /// pre-Build 298 order. Each distance is computed once per call.
+    static func browseOrder<Item>(
+        _ items: [Item],
+        center: CLLocationCoordinate2D?,
+        coordinate: (Item) -> CLLocationCoordinate2D,
+        fallbackDistanceMiles: (Item) -> Double?,
+        name: (Item) -> String,
+        tieKey: (Item) -> String
+    ) -> [Item] {
+        let centerLocation = center.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        let keyed: [(item: Item, distance: Double?, name: String, tieKey: String)] = items.map { item in
+            let distance: Double?
+            if let centerLocation {
+                let point = coordinate(item)
+                distance = CLLocation(latitude: point.latitude, longitude: point.longitude)
+                    .distance(from: centerLocation) / metersPerMile
+            } else {
+                distance = fallbackDistanceMiles(item)
+            }
+            return (item, distance, name(item), tieKey(item))
+        }
+        return keyed.sorted { lhs, rhs in
+            switch (lhs.distance, rhs.distance) {
+            case let (left?, right?) where left != right:
+                return left < right
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            default:
+                let nameComparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                if nameComparison != .orderedSame { return nameComparison == .orderedAscending }
+                return lhs.tieKey < rhs.tieKey
+            }
+        }
+        .map(\.item)
+    }
+
+    /// The position to select after one swipe or VoiceOver step (`delta` +1 = Next, -1 = Previous)
+    /// through a local sequence of `count` stations, or nil when nothing should change.
+    ///
+    /// - No local stations: nil (stepping is disabled; the empty state stays as it is).
+    /// - Coming from a station outside the sequence (`currentIndex` nil, e.g. a distant saved
+    ///   station picked on purpose): Next enters at the nearest (first), Previous at the last.
+    ///   With exactly one local station both enter it.
+    /// - Inside the sequence: continuous wraparound; with a single station there is nowhere to go.
+    static func browseStepIndex(currentIndex: Int?, delta: Int, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let currentIndex else { return delta >= 0 ? 0 : count - 1 }
+        guard count > 1, (0..<count).contains(currentIndex) else { return nil }
+        return ((currentIndex + delta) % count + count) % count
+    }
+
+    /// Whether an open station card should close because the search area changed (a narrower
+    /// radius, a refresh, a new typed or current-location search).
+    ///
+    /// Only a station that WAS in the previous search area and is no longer in the current one is
+    /// dismissed: it was part of local browsing and is now stale. A station that wasn't in the
+    /// previous area was picked on purpose (a distant saved pin, a Favorite) and stays open. When
+    /// either area is unknown (no search center), nothing is dismissed. `isSameStation(candidate,
+    /// selected)` decides identity, so saving a live station or a saved station gaining its live
+    /// match never counts as the station leaving.
+    static func shouldDismissSelection<ID>(
+        _ selected: ID?,
+        previousArea: [ID]?,
+        currentArea: [ID]?,
+        isSameStation: (_ candidate: ID, _ selected: ID) -> Bool
+    ) -> Bool {
+        guard let selected, let previousArea, let currentArea else { return false }
+        guard previousArea.contains(where: { isSameStation($0, selected) }) else { return false }
+        return currentArea.contains(where: { isSameStation($0, selected) }) == false
+    }
+}

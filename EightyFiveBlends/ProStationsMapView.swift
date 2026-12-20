@@ -37,6 +37,30 @@ enum PremiumStationMapSelection: Hashable {
     case merged(saved: PersistentIdentifier, liveKey: String)
 }
 
+extension PremiumStationMapSelection {
+    /// 85Blends 2.4.2 Build 298 — whether this selection still names `candidate`'s station after
+    /// the identity changes a station can go through while its card is open: a live-only station
+    /// saved from its card becomes merged (PR B section 40/42, unchanged), and a saved station
+    /// gains or loses its live match when the search area changes (Build 298 limits live results
+    /// to the radius, so narrowing and widening again can turn merged into saved-only and back
+    /// without any network request). Saved identity is SwiftData's PersistentIdentifier and live
+    /// identity the canonical live key, never coordinates. A merged selection deliberately does
+    /// NOT follow to a live-only item, exactly as before.
+    func refersToSameStation(as candidate: PremiumStationMapSelection) -> Bool {
+        if self == candidate { return true }
+        switch (self, candidate) {
+        case let (.live(key), .merged(_, liveKey)):
+            return key == liveKey
+        case let (.saved(id), .merged(savedID, _)):
+            return id == savedID
+        case let (.merged(savedID, _), .saved(id)):
+            return id == savedID
+        default:
+            return false
+        }
+    }
+}
+
 /// Presentation-only classification driving pin styling and which actions apply — mirrors the
 /// existing StationDisplayItem.Content cases, never a second station model. Explicit Equatable
 /// conformance (final pre-merge gate finding) — a plain no-payload enum does NOT get `==`/`!=`
@@ -262,13 +286,9 @@ struct ProStationsMapView: View {
         if let exact = items.first(where: { $0.selection == selectedStationID }) {
             return exact
         }
-        if case .live(let key) = selectedStationID {
-            return items.first {
-                if case .merged(_, let liveKey) = $0.selection { return liveKey == key }
-                return false
-            }
-        }
-        return nil
+        // Live -> merged after Save (unchanged), and 85Blends 2.4.2 Build 298: saved <-> merged when
+        // the station's live match enters or leaves the search area — see refersToSameStation(as:).
+        return items.first { selectedStationID.refersToSameStation(as: $0.selection) }
     }
 
     /// PR C — favorite stations, derived fresh from `items` on every access (section 27): no
@@ -280,40 +300,29 @@ struct ProStationsMapView: View {
     }
 
     /// PR C — deterministic browse order for swipe/accessibility station stepping (section 29):
-    /// known-distance items first (nearest to farthest), then nil-distance items, tie-broken by
-    /// case-insensitive display name, then (final pre-merge gate fix, section 22) a stable
-    /// per-selection string key as the last resort. Never array/hash/UUID/SwiftData internal
-    /// order.
+    /// nearest to farthest, tie-broken by case-insensitive display name, then (final pre-merge
+    /// gate fix, section 22) a stable per-selection string key as the last resort. Never
+    /// array/hash/UUID/SwiftData internal order.
+    ///
+    /// 85Blends 2.4.2 Build 298 — only the stations in the active search area: the same
+    /// itemsInSearchRadius list the header count, the fit button and the empty state use, so the
+    /// "N of M" total always equals the header's count and swiping can never leave the search area
+    /// (Build 297 browsed every saved station anywhere, e.g. a California station from a Phoenix
+    /// search, and moved the camera there). Distance is measured from the active search center for
+    /// every station, so a saved-only station (no search distance of its own) takes its real place
+    /// instead of always going last. Distant saved stations and favorites stay reachable by pin tap
+    /// and the Favorites panel. With no search center known yet, this keeps the pre-Build 298
+    /// order over every item, matching the header, which shows no count then.
     private var browsableItems: [ProStationMapItem] {
-        items.sorted { lhs, rhs in
-            if let orderedByDistance = distanceOrdering(lhs, rhs) { return orderedByDistance }
-            let nameComparison = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
-            if nameComparison != .orderedSame { return nameComparison == .orderedAscending }
-            // Two DIFFERENT physical stations sharing both an identical distance and an
-            // identical case-insensitive display name is an extreme edge case, but
-            // Array.sorted's behavior for a comparator that returns false in both directions
-            // for a given pair is otherwise unspecified across repeated calls - this final,
-            // stable tie-break (never hashValue/UUID/memory identity, just each selection's own
-            // deterministic string form) guarantees browsableItems is the exact same order
-            // every time it's recomputed for the same underlying stations.
-            return stableTieBreakKey(lhs.selection) < stableTieBreakKey(rhs.selection)
-        }
-    }
-
-    /// Returns a definitive "lhs belongs before rhs" answer when distance alone decides it (one
-    /// or both known and unequal), or nil when distance is a tie (both nil, or both equal) and
-    /// the caller should fall through to the name/stable-key tie-break.
-    private func distanceOrdering(_ lhs: ProStationMapItem, _ rhs: ProStationMapItem) -> Bool? {
-        switch (lhs.distanceMiles, rhs.distanceMiles) {
-        case let (leftDistance?, rightDistance?):
-            return leftDistance == rightDistance ? nil : leftDistance < rightDistance
-        case (.some, .none):
-            return true
-        case (.none, .some):
-            return false
-        case (.none, .none):
-            return nil
-        }
+        let center = itemsInSearchRadius == nil ? nil : fitCenter
+        return StationsMapFit.browseOrder(
+            itemsInSearchRadius ?? items,
+            center: center,
+            coordinate: \.coordinate,
+            fallbackDistanceMiles: \.distanceMiles,
+            name: \.displayName,
+            tieKey: { stableTieBreakKey($0.selection) }
+        )
     }
 
     private func stableTieBreakKey(_ selection: PremiumStationMapSelection) -> String {
@@ -327,10 +336,11 @@ struct ProStationsMapView: View {
         }
     }
 
-    /// The selected item's position in browsableItems, or nil if nothing is selected/resolvable.
-    private var currentBrowseIndex: Int? {
+    /// The selected item's position in `order` (normally browsableItems), or nil if nothing is
+    /// selected or the selected station is outside the search area (85Blends 2.4.2 Build 298).
+    private func browseIndex(in order: [ProStationMapItem]) -> Int? {
         guard let selectedItem else { return nil }
-        return browsableItems.firstIndex(where: { $0.selection == selectedItem.selection })
+        return order.firstIndex(where: { $0.selection == selectedItem.selection })
     }
 
     /// PR C — centralized index stepping for both swipe and the accessibility Next/Previous
@@ -351,10 +361,14 @@ struct ProStationsMapView: View {
     /// recenters unexpectedly" regression (StationsView's unrelated .onChange(of:
     /// mappableStations) guard).
     private func stepStation(by delta: Int) {
+        // 85Blends 2.4.2 Build 298 — StationsMapFit.browseStepIndex: wraparound inside the search
+        // area; from a station outside it (a distant saved pin or Favorite picked on purpose), Next
+        // enters at the nearest local station and Previous at the last; with no local stations this
+        // is a no-op (no haptic, no camera move). The search center and radius are never changed.
         let order = browsableItems
-        guard order.count > 1, let currentIndex = currentBrowseIndex else { return }
-        let count = order.count
-        let newIndex = ((currentIndex + delta) % count + count) % count
+        guard let newIndex = StationsMapFit.browseStepIndex(
+            currentIndex: browseIndex(in: order), delta: delta, count: order.count
+        ) else { return }
         let newItem = order[newIndex]
         AppHaptics.selection()
         selectedStationID = newItem.selection
@@ -622,6 +636,20 @@ struct ProStationsMapView: View {
         // onChange sees selectedItem != nil, so it does nothing.
         .onChange(of: items.map(\.selection)) { _, _ in
             if selectedStationID != nil, selectedItem == nil {
+                selectedStationID = nil
+            }
+        }
+        // 85Blends 2.4.2 Build 298 — when the search area changes (narrower radius, refresh, a new
+        // typed or current-location search), a card for a station that WAS in the previous area and
+        // isn't in the new one closes: it came from local browsing and is now stale. A station that
+        // wasn't in the previous area was picked on purpose (distant saved pin, Favorite) and stays
+        // open. Identity is the stable selection (refersToSameStation), never coordinates. Never
+        // moves the camera, never searches, never changes the radius or the center.
+        .onChange(of: itemsInSearchRadius?.map(\.selection)) { previousArea, currentArea in
+            if StationsMapFit.shouldDismissSelection(
+                selectedStationID, previousArea: previousArea, currentArea: currentArea,
+                isSameStation: { candidate, selected in selected.refersToSameStation(as: candidate) }
+            ) {
                 selectedStationID = nil
             }
         }
@@ -1149,9 +1177,7 @@ struct ProStationsMapView: View {
                     priceSection(item.price)
                     ethanolSection(item.ethanol)
 
-                    if browsableItems.count > 1 {
-                        pageIndicator
-                    }
+                    browseIndicator
                 }
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { newHeight in
                     selectedCardDetailsHeight = newHeight
@@ -1228,17 +1254,31 @@ struct ProStationsMapView: View {
 
     /// PR C section 35-36 — a compact "N of M" indicator plus a subtle chevron affordance,
     /// teaching users the card can be browsed without adding large Previous/Next buttons.
-    /// Omitted entirely when there's only one browsable station (guarded by the call site).
+    /// Omitted when there's only one browsable station.
+    ///
+    /// 85Blends 2.4.2 Build 298 — "N of M" counts the search-area stations only (the header's
+    /// count). A station outside the search area (picked from its pin or Favorites) has no
+    /// position in that sequence, so it shows a quiet "Outside search radius" note in the same
+    /// place and style instead, with a spoken label that names the radius. Nothing is shown while
+    /// no search center is known (the header shows no count then either).
     @ViewBuilder
-    private var pageIndicator: some View {
-        if let index = currentBrowseIndex {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left").accessibilityHidden(true)
-                Text("\(index + 1) of \(browsableItems.count)")
-                Image(systemName: "chevron.right").accessibilityHidden(true)
+    private var browseIndicator: some View {
+        let order = browsableItems
+        if let index = browseIndex(in: order) {
+            if order.count > 1 {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").accessibilityHidden(true)
+                    Text("\(index + 1) of \(order.count)")
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(AppTheme.Colors.textMuted)
             }
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(AppTheme.Colors.textMuted)
+        } else if itemsInSearchRadius != nil, selectedItem != nil {
+            Text("Outside search radius")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(AppTheme.Colors.textMuted)
+                .accessibilityLabel(Text("Outside the \(fitRadiusMiles.formatted(.number.precision(.fractionLength(0...1))))-mile search area"))
         }
     }
 
